@@ -18,7 +18,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import * as sup from './paradev.ts';
 import { tail } from './git.ts';
-import { STAGES, isStage, type Stage, type Verdict } from './types.ts';
+import type { Verdict } from './types.ts';
 
 export type AgentResult =
   | { kind: 'verdict'; verdict: Verdict }
@@ -29,7 +29,9 @@ export interface SuperviseOpts {
   workspaceId: string;
   terminalId: string;
   label: string;
-  stage: Stage;
+  stage: string;
+  /** The stages this agent may revert to. Any other target is an invalid verdict, so the agent gets to correct it. */
+  targets: string[];
   verdictAbs: string;
   /** Sent once if the agent goes idle without a verdict. */
   nudgeText: string;
@@ -38,6 +40,10 @@ export interface SuperviseOpts {
   timeoutSec: number;
   humanWaitSec: number;
   stallSec: number;
+  /** The agent talks with a human, so stopping to wait is expected: no nudge, no stall check, and no answer pauses the run. */
+  interactive?: boolean;
+  /** The operator's own, added to FATAL_PHRASES: other vendors' words for a spent quota or a lost login. */
+  fatalPhrases: string[];
   log: (msg: string) => Promise<void>;
   /** Wait strategy only: the agent is asking for input. */
   onBlocked: () => Promise<void>;
@@ -58,21 +64,23 @@ const FATAL_PHRASES = [
   // Z.ai, for GLM
   'weekly/monthly limit exhausted',
 ];
-const FATAL = new RegExp(FATAL_PHRASES.join('|'), 'i');
 
-function failFrom(label: string, what: string, screen: string): AgentResult {
+function failFrom(o: Pick<SuperviseOpts, 'label' | 'fatalPhrases'>, what: string, screen: string): AgentResult {
   const out = tail(screen.trim(), 20);
-  const fatal = FATAL.test(out);
+  const fatal = [...FATAL_PHRASES, ...o.fatalPhrases].some((p) => out.toLowerCase().includes(p.toLowerCase()));
   return {
     kind: 'fail',
     fatal,
-    reason: `${label} ${what}.${fatal ? ' This looks like a quota or account problem, so it was not retried.' : ''}${out ? `\nLast output:\n\`\`\`\n${out}\n\`\`\`` : ''}`,
+    reason: `${o.label} ${what}.${fatal ? ' This looks like a quota or account problem, so it was not retried.' : ''}${out ? `\nLast output:\n\`\`\`\n${out}\n\`\`\`` : ''}`,
   };
 }
 
+/** A human who never answered: relaunching would only start the conversation over, so the run pauses instead. */
+const noAnswer = (r: AgentResult): AgentResult => (r.kind === 'fail' ? { ...r, fatal: true } : r);
+
 const filled = (s: unknown) => typeof s === 'string' && s.trim() !== '';
 
-export async function readVerdict(file: string, stage: Stage):
+export async function readVerdict(file: string, stage: string, targets: string[]):
   Promise<{ kind: 'missing' } | { kind: 'invalid'; error: string } | { kind: 'ok'; verdict: Verdict; reasonFilled: boolean }> {
   if (!existsSync(file)) return { kind: 'missing' };
   let v: any;
@@ -83,7 +91,9 @@ export async function readVerdict(file: string, stage: Stage):
   const errs: string[] = [];
   if (v?.stage !== stage) errs.push(`"stage" must be "${stage}"`);
   if (!['advance', 'revert', 'blocked'].includes(v?.verdict)) errs.push('"verdict" must be advance, revert or blocked');
-  if (v?.verdict === 'revert' && !isStage(v?.target)) errs.push(`"target" must be one of ${STAGES.join(', ')} for a revert`);
+  if (v?.verdict === 'revert' && !targets.includes(v?.target)) {
+    errs.push(targets.length ? `"target" must be one of ${targets.join(', ')} for a revert` : 'this stage has no stage to revert to; use "blocked" if you can\'t go on');
+  }
   if (!filled(v?.summary)) errs.push('"summary" must be a non-empty string');
   if (!filled(v?.reason)) errs.push('"reason" must be a non-empty string');
   return errs.length ? { kind: 'invalid', error: errs.join('; ') } : { kind: 'ok', verdict: v, reasonFilled };
@@ -119,14 +129,15 @@ const screenOf = (o: SuperviseOpts) => sup.terminalsRead(o.workspaceId, o.termin
 
 async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
   const POLL_MS = Number(process.env.PIPELINE_POLL_MS ?? 5000);
-  const deadline = Date.now() + o.timeoutSec * 1000;
+  // With no state to tell the agent's time from the human's, an interactive agent gets both budgets at once.
+  const deadline = Date.now() + (o.timeoutSec + (o.interactive ? o.humanWaitSec : 0)) * 1000;
   let nudged = false, invalidNudged = false;
   let lastScreen = '', lastChange = Date.now();
 
   for (let tick = 1; ; tick++) {
     await sleep(POLL_MS);
 
-    const v = await readVerdict(o.verdictAbs, o.stage);
+    const v = await readVerdict(o.verdictAbs, o.stage, o.targets);
     if (v.kind === 'ok') return accepted(o, v);
     if (v.kind === 'invalid') {
       if (invalidNudged) return { kind: 'fail', reason: `${o.label} wrote an invalid verdict twice: ${v.error}` };
@@ -137,29 +148,32 @@ async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
       continue;
     }
 
-    if (Date.now() >= deadline) return failFrom(o.label, `ran past its ${o.timeoutSec}s limit without writing a verdict`, await screenOf(o));
+    if (Date.now() >= deadline) {
+      if (o.interactive) return noAnswer(failFrom(o, `talked for ${o.timeoutSec + o.humanWaitSec}s without writing a verdict`, await screenOf(o)));
+      return failFrom(o, `ran past its ${o.timeoutSec}s limit without writing a verdict`, await screenOf(o));
+    }
 
     // Has the process ended? (`opencode run` exits when done; TUIs stay open.)
     if (tick % 3 === 0) {
       const sessions = await sup.terminalsList(o.workspaceId).catch(() => null);
       const s = sessions?.find((x) => x.terminalId === o.terminalId);
       if (sessions && (!s || s.exited)) {
-        const late = await readVerdict(o.verdictAbs, o.stage);
+        const late = await readVerdict(o.verdictAbs, o.stage, o.targets);
         if (late.kind === 'ok') return accepted(o, late);
-        return failFrom(o.label, `exited${s ? ` with code ${s.exitCode}` : ''} without writing a verdict`, await screenOf(o));
+        return failFrom(o, `exited${s ? ` with code ${s.exitCode}` : ''} without writing a verdict`, await screenOf(o));
       }
     }
 
     // Has the screen stopped changing? Claude's and Codex's spinners keep it moving while they
     // work. `opencode run` prints nothing until a tool call finishes, so a long silent command
-    // reads as a stall.
-    if (tick % 4 === 0) {
+    // reads as a stall. An interactive agent's quiet screen is it waiting for the human.
+    if (!o.interactive && tick % 4 === 0) {
       const screen = await screenOf(o);
       if (screen !== lastScreen) {
         lastScreen = screen;
         lastChange = Date.now();
       } else if (Date.now() - lastChange >= o.stallSec * 1000) {
-        if (nudged) return failFrom(o.label, `went idle twice without writing a verdict`, screen);
+        if (nudged) return failFrom(o, `went idle twice without writing a verdict`, screen);
         nudged = true;
         await o.log(`${o.label} idle ${o.stallSec}s with no verdict; nudging`);
         await sup.terminalsSend(o.workspaceId, o.terminalId, o.nudgeText).catch(() => undefined);
@@ -177,24 +191,25 @@ async function byWait(o: SuperviseOpts): Promise<AgentResult> {
 
   for (;;) {
     const remaining = (deadline - Date.now()) / 1000;
-    if (remaining <= 0) return failFrom(o.label, `ran past its ${o.timeoutSec}s limit without writing a verdict`, await screenOf(o));
+    if (remaining <= 0) return failFrom(o, `ran past its ${o.timeoutSec}s limit without writing a verdict`, await screenOf(o));
     const w = await sup.agentsWait(o.workspaceId, o.terminalId, { until: 'settled', timeoutSec: remaining });
 
-    const v = await readVerdict(o.verdictAbs, o.stage);
+    const v = await readVerdict(o.verdictAbs, o.stage, o.targets);
     if (v.kind === 'ok') return accepted(o, v);
     if (v.kind === 'invalid') {
       if (invalidNudged) return { kind: 'fail', reason: `${o.label} wrote an invalid verdict twice: ${v.error}` };
       invalidNudged = true;
+      await o.log(`invalid verdict (${v.error}); asking for a rewrite`);
       await sup.terminalsSend(o.workspaceId, o.terminalId, o.invalidText(v.error)).catch(() => undefined);
       continue;
     }
 
     if (!w.ok) {
       const ex = await sup.agentsExplain(o.workspaceId, o.terminalId).catch(() => null);
-      if (ex?.state === 'exited') return failFrom(o.label, `exited without a verdict (${ex.because})`, await screenOf(o));
+      if (ex?.state === 'exited') return failFrom(o, `exited without a verdict (${ex.because})`, await screenOf(o));
       if (Date.now() >= deadline) {
         const why = ex?.state === 'none' ? ` Paradev never received a state hook from it (${ex.because}).` : '';
-        return failFrom(o.label, `ran past its ${o.timeoutSec}s limit without writing a verdict.${why}`, await screenOf(o));
+        return failFrom(o, `ran past its ${o.timeoutSec}s limit without writing a verdict.${why}`, await screenOf(o));
       }
       if (++flaky > 5) return { kind: 'fail', reason: `paradev agents wait keeps failing: ${w.stderr.trim().slice(0, 300)}` };
       await sleep(5000);
@@ -202,18 +217,22 @@ async function byWait(o: SuperviseOpts): Promise<AgentResult> {
     }
     flaky = 0;
 
-    if (w.state === 'blocked') {
-      await o.onBlocked();
+    // An interactive agent that ends its turn is waiting for the human's reply, as much as one that's blocked.
+    if (w.state === 'blocked' || (o.interactive && w.state === 'idle')) {
+      if (!o.interactive) await o.onBlocked();
       const t0 = Date.now();
       // `settled` returns at once while blocked, so wait for it to resume working instead.
       const resumed = await sup.agentsWait(o.workspaceId, o.terminalId, { until: 'working', timeoutSec: o.humanWaitSec });
       deadline += Date.now() - t0;
-      if (!resumed.ok && !existsSync(o.verdictAbs)) return { kind: 'fail', reason: `${o.label} waited for input for ${o.humanWaitSec}s with no answer` };
+      if (!resumed.ok && !existsSync(o.verdictAbs)) {
+        const r: AgentResult = { kind: 'fail', reason: `${o.label} waited for input for ${o.humanWaitSec}s with no answer` };
+        return o.interactive ? noAnswer(r) : r;
+      }
       continue;
     }
 
     if (w.state === 'idle') {
-      if (nudged) return failFrom(o.label, 'ended its turn twice without writing a verdict', await screenOf(o));
+      if (nudged) return failFrom(o, 'ended its turn twice without writing a verdict', await screenOf(o));
       nudged = true;
       await o.log(`${o.label} went idle with no verdict; nudging`);
       await sup.terminalsSend(o.workspaceId, o.terminalId, o.nudgeText).catch(() => undefined);

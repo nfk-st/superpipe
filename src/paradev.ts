@@ -43,6 +43,15 @@ export async function projectsList(): Promise<Array<{ id: string; name: string; 
   return json(['projects', 'list', '--local']);
 }
 
+/** Adds a local repo to Paradev as a new project, without cloning it. */
+export async function projectsCreate(o: { name: string; path: string }): Promise<string> {
+  // { projectId, repoPath, created } from paradev 2.0.11 (18 Dec), though `projects list` calls the same id `id`.
+  const r = await json<any>(['projects', 'create', '--local', '--name', o.name, '--import', o.path]);
+  const id = r?.projectId;
+  if (!id) throw new Error(`Couldn't find a project id in: ${JSON.stringify(r).slice(0, 300)}`);
+  return id;
+}
+
 export async function workspaceCreate(o: {
   projectId: string; name: string; branch: string; baseBranch: string;
 }): Promise<{ id: string; alreadyExists: boolean }> {

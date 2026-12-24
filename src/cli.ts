@@ -1,83 +1,49 @@
-import { existsSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
+import { basename, join, resolve } from 'node:path';
+import { parseArgs, promisify, stripVTControlCharacters } from 'node:util';
 import * as g from './git.ts';
 import * as sup from './paradev.ts';
-import { freezeConfig, frozenConfig, resolveConfig } from './config.ts';
+import { CMD, SUPERPIPE_HOME, freezeConfig, frozenConfig, resolveConfig, runDir } from './config.ts';
 import { buildProfile, checkProfile, exportProfile, importProfile } from './profile.ts';
-import { claimRun, drive, freezePrompts, jumpTo, jumpToDraft, load, releaseDenies, runDir, save, setUp, superpipeCommit } from './driver.ts';
+import { claimRun, drive, driverCommit, freezePrompts, labelOf, liveDriver, load, missingPrompts, resume as resumeRun, save, setUp } from './driver.ts';
 import { supervise } from './supervise.ts';
-import { STAGES, isStage, type AgentSpec, type Config, type RunState } from './types.ts';
+import type { AgentSpec, Config, RunState } from './types.ts';
 
 const USAGE = `
-superpipe start  --slug <name> --brief <file.md> [--repo <path>] [--branch <name>]
-superpipe resume <run-id> [--approve] [--note "..."] [--goto <stage>] [--keep-work]
-superpipe status <run-id>
-superpipe log    <run-id> [--verdicts]
-superpipe config [--repo <path>]
-superpipe profile        [--repo <path>]
-superpipe profile check  [--repo <path>]
-superpipe profile export [--repo <path>]
-superpipe profile import <file>
-superpipe probe --workspace <ws-id> --agent <preset|uuid> [--model m] [--effort e] [--mode verdict|idle|hang] [--stall-sec n]
-
-Stages: ${STAGES.join(' → ')}
+${CMD} start  --slug <name> --brief <file.md> [--repo <path>] [--branch <name>]
+${CMD} resume <run-id> [--approve] [--note "..."] [--goto <stage>]
+${CMD} steer  <run-id> --to <stage> [--note "..."]
+${CMD} status <run-id>
+${CMD} log    <run-id> [--verdicts]
+${CMD} config [--repo <path>]
+${CMD} profile        [--repo <path>]
+${CMD} profile check  [--repo <path>]
+${CMD} profile export [--repo <path>]
+${CMD} profile import <file>
+${CMD} probe --workspace <ws-id> --agent <preset|uuid> [--model m] [--effort e] [--mode verdict|idle|hang|ask] [--stall-sec n]
 `;
 
+/** The repo's Paradev project on this machine, added as a new one if it has none. */
 async function resolveProject(repo: string): Promise<string> {
   const want = await realpath(repo);
-  const projects = await sup.projectsList();
-  for (const p of projects) {
+  for (const p of await sup.projectsList()) {
     const path = p.repoPath ?? p.path;
     if (path && (await realpath(path).catch(() => path)) === want) return p.id;
   }
-  throw new Error(`No Paradev project on this host for ${want}. Known: ${projects.map((p) => `${p.name} (${p.repoPath ?? p.path})`).join(', ')}. Add the repo to Paradev as a project, or set paradev.projectId in a personal profile.`);
-}
-
-async function start(o: { slug?: string; brief?: string; repo?: string; branch?: string }) {
-  if (!o.slug || !o.brief) throw new Error(USAGE);
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(o.slug)) throw new Error('--slug must be lowercase letters, digits and dashes');
-  const repo = resolve(o.repo ?? '.');
-  const cfg = await resolveConfig(repo);
-  warnSameModel(cfg);
-  const brief = await readFile(o.brief, 'utf8');
-  const projectId = cfg.paradev?.projectId ?? (await resolveProject(repo));
-  const baseBranch = cfg.ship?.baseBranch ?? (await g.defaultBranch(repo));
-  const branch = o.branch ?? o.slug;
-  await g.git(repo, ['check-ref-format', '--branch', branch]).catch(() => { throw new Error(`--branch ${branch} isn't a valid git branch name`); });
-  await checkAgentTrust(repo, cfg);
-  if (cfg.preset === 'openspec') await openspecPreflight(repo, o.slug, baseBranch);
-  await checkBaseCurrent(repo, baseBranch);
-
-  const ws = await sup.workspaceCreate({ projectId, name: o.slug, branch, baseBranch });
-  if (ws.alreadyExists) throw new Error(`A workspace for ${branch} already exists. Resume its run, or archive it first.`);
-  const dir = await sup.workspaceField(ws.id, 'worktreePath');
-  const baseSha = await g.head(dir);
-
-  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
-  const st: RunState = {
-    id: `${o.slug}-${stamp}`, slug: o.slug, repo, dir, workspaceId: ws.id,
-    branch: (await sup.workspaceField(ws.id, 'branch').catch(() => branch)) || branch,
-    baseBranch, baseSha, brief, superpipe: await superpipeCommit(), setupDone: false,
-    current: 'spec', status: 'running', attempts: 0, transitions: 0, seq: 0,
-    stageStart: { spec: baseSha }, feedback: [], notes: [], history: [], activeTerminals: [],
-  };
-  // Saved before anything that can fail, so the new workspace always has a run to resume.
-  await save(st);
-  await claimRun(st.id);
-  console.log(`Run ${st.id}\nProfile ${cfg.profile}\nWorkspace ${ws.id}\nWorktree ${dir}\n`);
-  await freezeConfig(st.id, cfg);
-  await freezePrompts(st.id);
-  if (!(await setUp(st, cfg))) return;
-  await drive(st, cfg);
+  // shortcut: a project the account already has on another machine gets a second one here; adopt it instead (`paradev projects setup <id> --local --import <path>`) if that bites.
+  const id = await sup.projectsCreate({ name: basename(want), path: want });
+  console.log(`Added ${want} to Paradev as project ${basename(want)} (${id}).`);
+  return id;
 }
 
 /**
- * Claude Code and Codex ask whether to trust a repo before anything reports "needs input", so an untrusted
- * repo's first stage on either waits on the prompt unseen. Both key a worktree's trust to its main checkout,
- * and Codex ignores a trusted parent folder.
+ * Each of these asks whether to trust a repo before anything reports "needs input", so an untrusted repo's first
+ * stage waits on the prompt unseen. Claude Code and Codex key a worktree's trust to its main checkout, and Codex
+ * ignores a trusted parent folder. Antigravity doesn't, so Paradev copies the main checkout's trust to each new
+ * worktree.
  */
 const TRUST = {
   claude: {
@@ -93,10 +59,19 @@ const TRUST = {
     // No TOML parser here: each chunk is one table, running until the next header.
     trusted: (text: string, repo: string) => text.split(/^\[/m).some((t) => t.startsWith(`projects.${JSON.stringify(repo)}]`) && /^trust_level\s*=\s*"trusted"/m.test(t)),
   },
+  agy: {
+    name: 'Antigravity',
+    env: 'PIPELINE_AGY_CONFIG',
+    file: process.env.PIPELINE_AGY_CONFIG ?? join(homedir(), '.gemini', 'antigravity-cli', 'settings.json'),
+    // shortcut: Paradev before 2.0.12 doesn't copy this trust to worktrees, which this can't see. Check `paradev --version` if old apps linger.
+    trusted: (text: string, repo: string) => (JSON.parse(text).trustedWorkspaces ?? []).some((p: string) => {
+      try { return realpathSync(p) === repo; } catch { return false; }
+    }),
+  },
 };
 
 async function checkAgentTrust(repo: string, cfg: Config) {
-  const agents = new Set(STAGES.flatMap((s) => [cfg.stages[s].author, ...(cfg.stages[s].reviewers ?? [])]).map((a) => a?.agent));
+  const agents = new Set(cfg.stages.flatMap((s) => [s.author, ...(s.reviewers ?? [])]).map((a) => a?.agent));
   const real = await realpath(repo);
   for (const [agent, t] of Object.entries(TRUST)) {
     if (!agents.has(agent)) continue;
@@ -110,46 +85,256 @@ async function checkAgentTrust(repo: string, cfg: Config) {
   }
 }
 
-/** A reviewer on the model of the author it reviews shares that author's blind spots. A warning, since a single-model lineup is the operator's call. */
-function warnSameModel(cfg: Config) {
-  const key = (a: AgentSpec) => `${a.agent}:${a.model ?? ''}`;
-  for (const s of STAGES) {
-    const author = cfg.stages[s].author ?? (s === 'review' ? cfg.stages.implement.author : undefined);
-    if (!author) continue;
-    for (const r of cfg.stages[s].reviewers ?? []) {
-      if (key(r) === key(author)) console.warn(`Warning: ${s}'s reviewer ${r.label ?? (r.model ? `${r.agent}:${r.model}` : r.agent)} runs the same model as the author it reviews.`);
+type Listed = { slug: string; efforts: string[]; shown: boolean };
+
+const EFFORT_SUFFIX = /^(.+)-(none|minimal|low|medium|high|xhigh|max)$/;
+
+/**
+ * Agents that list their own models and each model's efforts. Models come and go monthly, and Paradev only finds a bad
+ * one at launch, where it fails every attempt at the stage. So a lineup's are checked here, before a workspace exists.
+ * A listing that fails only warns, unless `refuse` says why that agent couldn't run a stage either.
+ */
+const MODELS: Record<string, { cmd: string[]; timeoutMs: number; parse: (out: string) => Listed[]; refuse?: string }> = {
+  codex: {
+    cmd: ['codex', 'debug', 'models'],
+    timeoutMs: 60_000,
+    parse: (out) => JSON.parse(out).models.map((m: any) => ({
+      slug: m.slug,
+      efforts: (m.supported_reasoning_levels ?? []).map((l: any) => l.effort),
+      shown: (m.visibility ?? 'list') === 'list',
+    })),
+  },
+  agy: {
+    cmd: ['agy', 'models'],
+    timeoutMs: 20_000,
+    // A `<id>\t<name>` line per model and effort, the effort a suffix on the id. A launch takes the bare id and --effort.
+    parse: (out) => {
+      const efforts = new Map<string, string[]>();
+      // Zero-width spaces stripped and nameless lines skipped, as Paradev's own parser does (cli-listings.ts).
+      for (const line of stripVTControlCharacters(out).replaceAll(String.fromCodePoint(0x200b), '').split('\n')) {
+        const [id, name] = line.split('\t').map((part) => part.trim());
+        if (!id || !name) continue;
+        const m = id.match(EFFORT_SUFFIX);
+        const slug = m ? m[1] : id;
+        efforts.set(slug, [...(efforts.get(slug) ?? []), ...(m ? [m[2]] : [])]);
+      }
+      return [...efforts].map(([slug, e]) => ({ slug, efforts: e, shown: true }));
+    },
+    refuse: 'A logged-out agy can\'t list its models, or run a stage. Run `agy login`, then start again.',
+  },
+};
+
+async function checkModels(cfg: Config) {
+  const uses = cfg.stages.flatMap((s) => [
+    ...(s.author ? [{ s, role: 'author', a: s.author }] : []),
+    ...(s.reviewers ?? []).map((a) => ({ s, role: 'reviewer', a })),
+  ]);
+  for (const [agent, { cmd, timeoutMs, parse, refuse }] of Object.entries(MODELS)) {
+    const mine = uses.filter(({ a }) => a.agent === agent && (a.model || a.effort));
+    if (!mine.length) continue;
+    let listed: Listed[];
+    try {
+      listed = parse((await promisify(execFile)(cmd[0], cmd.slice(1), { timeout: timeoutMs, maxBuffer: 64 << 20 })).stdout);
+      if (!listed.length) throw new Error('it listed no models');
+      // Then the listing's format has changed, rather than every model losing its efforts.
+      if (!listed.some((m) => m.efforts.length)) throw new Error('it listed no efforts');
+    } catch (e) {
+      const why = (e as { killed?: boolean }).killed ? `no answer in ${timeoutMs / 1000}s` : (e as Error).message.split('\n').slice(0, 2).join(' ');
+      if (refuse) throw new Error(`\`${cmd.join(' ')}\` failed: ${why}. ${refuse}`);
+      // A changed agent shouldn't block a run the check can't judge.
+      console.warn(`Warning: \`${cmd.join(' ')}\` failed, so the lineup's ${agent} models and efforts aren't checked: ${why}`);
+      continue;
+    }
+    for (const { s, role, a } of mine) {
+      const model = a.model ? listed.find((m) => m.slug === a.model) : undefined;
+      if (a.model && !model) {
+        throw new Error(`${s.id}'s ${role} asks ${agent} for model "${a.model}", which \`${cmd.join(' ')}\` doesn't list. It lists: ${listed.filter((m) => m.shown).map((m) => m.slug).join(', ')}.`);
+      }
+      // With no model, the agent picks its default, so the effort has only to be one some model takes.
+      const efforts = model ? model.efforts : [...new Set(listed.flatMap((m) => m.efforts))];
+      if (a.effort && !efforts.includes(a.effort)) {
+        throw new Error(`${s.id}'s ${role} asks ${labelOf(a)} for effort "${a.effort}", which it doesn't take. It takes: ${efforts.join(', ') || 'none'}.`);
+      }
     }
   }
 }
 
+/** A reviewer on the model of the author it reviews shares that author's blind spots. A warning, since a single-model lineup is the operator's call. */
+function warnSameModel(cfg: Config) {
+  const key = (a: AgentSpec) => `${a.agent}:${a.model ?? ''}`;
+  for (const [i, s] of cfg.stages.entries()) {
+    // A review-only stage reviews the work of the last author before it.
+    const author = s.author ?? cfg.stages.slice(0, i).findLast((x) => x.author)?.author;
+    if (!author) continue;
+    for (const r of s.reviewers ?? []) {
+      if (key(r) === key(author)) console.warn(`Warning: ${s.id}'s reviewer ${labelOf(r)} runs the same model as the author it reviews.`);
+    }
+  }
+}
+
+/** Fetches the base. Returns the ref the run will fork from once the base is current: origin's, if there is one. */
+async function fetchBase(repo: string, base: string): Promise<string> {
+  const remote = `origin/${base}`;
+  await g.git(repo, ['fetch', '--quiet', 'origin', base]).catch((e: Error) => console.warn(`Couldn't fetch ${remote}, so ${base} is checked against the last fetch: ${e.message}`));
+  return g.git(repo, ['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}`]).then(() => remote, () => base);
+}
+
 /** Each of these would otherwise surface only once a workspace exists and the spec author is running. */
-async function openspecPreflight(repo: string, slug: string, baseBranch: string) {
+async function openspecPreflight(repo: string, slug: string, base: string) {
   // OpenSpec's change-name grammar (change-utils.js), stricter than the driver's.
   if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(slug)) throw new Error('--slug must be an OpenSpec change name: a letter first, then lowercase letters and digits in dash-separated words');
-  const has = async (path: string) => (await g.git(repo, ['ls-tree', '--name-only', baseBranch, path])).trim() !== '';
-  if (await has(`openspec/specs/${slug}`)) throw new Error(`${baseBranch} already has openspec/specs/${slug}. Pick another slug.`);
+  const has = async (path: string) => (await g.git(repo, ['ls-tree', '--name-only', base, path])).trim() !== '';
+  if (await has(`openspec/specs/${slug}`)) throw new Error(`${base} already has openspec/specs/${slug}. Pick another slug.`);
   // A proposal merged ahead of its code is the spec stage's first draft.
-  if (await has(`openspec/changes/${slug}`)) console.log(`${baseBranch} already has openspec/changes/${slug}, so the spec stage starts from it.`);
+  if (await has(`openspec/changes/${slug}`)) console.log(`${base} already has openspec/changes/${slug}, so the spec stage starts from it.`);
   const v = await g.sh('openspec --version', repo);
   if (v.code !== 0) throw new Error(`The openspec preset needs the openspec CLI on PATH: ${v.output.trim()}`);
 }
 
-/** The PR merges into origin's base branch, so the run must start from exactly that, whichever ref Paradev forks from. */
-async function checkBaseCurrent(repo: string, base: string) {
+/**
+ * The PR merges into origin's base branch, so the run must start from exactly that, whichever ref Paradev forks from.
+ * A base that's only behind is fast-forwarded. One with commits of its own would carry them into the PR, so it's refused.
+ */
+async function bringBaseCurrent(repo: string, base: string) {
   const remote = `origin/${base}`;
-  await g.git(repo, ['fetch', '--quiet', 'origin', base]).catch((e: Error) => console.warn(`Couldn't fetch ${remote}, so ${base} is checked against the last fetch: ${e.message}`));
-  const exists = (ref: string) => g.git(repo, ['rev-parse', '--verify', '--quiet', ref]).then(() => true, () => false);
-  if (!(await exists(`refs/heads/${base}`)) || !(await exists(`refs/remotes/${remote}`))) return;
-  const [ahead, behind] = (await g.git(repo, ['rev-list', '--left-right', '--count', `${base}...${remote}`])).trim().split(/\s+/).map(Number);
-  if (!ahead && !behind) return;
+  const sha = (ref: string) => g.git(repo, ['rev-parse', '--verify', '--quiet', ref]).then((s) => s.trim(), () => undefined);
+  const mine = await sha(`refs/heads/${base}`);
+  const theirs = await sha(`refs/remotes/${remote}`);
+  if (!mine || !theirs || mine === theirs) return;
+  const [ahead, behind] = (await g.git(repo, ['rev-list', '--left-right', '--count', `${mine}...${theirs}`])).trim().split(/\s+/).map(Number);
   const worktrees = (await g.git(repo, ['worktree', 'list', '--porcelain'])).split('\n\n');
   const where = worktrees.find((w) => w.split('\n').includes(`branch refs/heads/${base}`))?.match(/^worktree (.+)$/m)?.[1];
-  const [state, fix] = ahead && behind
-    ? [`has diverged from ${remote} (${ahead} ahead, ${behind} behind)`, `Rebase it onto ${remote}${where ? ` in ${where}` : ''}`]
-    : ahead
-      ? [`has ${ahead} commit(s) that aren't on ${remote}, which would ride into the PR`, `Push them, or move them off ${base}`]
-      : [`is ${behind} commit(s) behind ${remote}`, `Fast-forward it: \`${where ? `git -C ${where} merge --ff-only ${remote}` : `git -C ${repo} fetch origin ${base}:${base}`}\``];
-  throw new Error(`${base} ${state}. A run must start from exactly the code its PR merges into. ${fix}, then start again.`);
+  if (ahead) {
+    const [state, fix] = behind
+      ? [`has diverged from ${remote} (${ahead} ahead, ${behind} behind)`, `Rebase it onto ${remote}${where ? ` in ${where}` : ''}`]
+      : [`has ${ahead} commit(s) that aren't on ${remote}, which would ride into the PR`, `Push them, or move them off ${base}`];
+    throw new Error(`${base} ${state}. A run must start from exactly the code its PR merges into. ${fix}, then start again.`);
+  }
+  // A checked-out base moves with its worktree. Otherwise only the ref moves, and only from where it was.
+  if (where) {
+    await g.git(where, ['merge', '--ff-only', '--quiet', theirs]).catch((e: Error) => {
+      throw new Error(`${base} is ${behind} commit(s) behind ${remote}, and fast-forwarding it in ${where} failed: ${e.message}`);
+    });
+  } else {
+    await g.git(repo, ['update-ref', `refs/heads/${base}`, theirs, mine]);
+  }
+  console.log(`Fast-forwarded ${base} to ${remote} (${behind} commit(s)).`);
+}
+
+async function start(o: { slug?: string; brief?: string; repo?: string; branch?: string }) {
+  if (!o.slug || !o.brief) throw new Error(USAGE);
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(o.slug)) throw new Error('--slug must be lowercase letters, digits and dashes');
+  const repo = resolve(o.repo ?? '.');
+  const cfg = await resolveConfig(repo);
+  const missing = missingPrompts(cfg);
+  if (missing.length) throw new Error(`The template's agents need ${missing.join(', ')}, which no prompt folder has. Add them to ${join(SUPERPIPE_HOME, 'prompts')}.`);
+  warnSameModel(cfg);
+  const brief = await readFile(o.brief, 'utf8');
+  const baseBranch = cfg.ship?.baseBranch ?? (await g.defaultBranch(repo));
+  const branch = o.branch ?? o.slug;
+  await g.git(repo, ['check-ref-format', '--branch', branch]).catch(() => { throw new Error(`--branch ${branch} isn't a valid git branch name`); });
+  await checkAgentTrust(repo, cfg);
+  await checkModels(cfg);
+  const forkFrom = await fetchBase(repo, baseBranch);
+  if (cfg.preset === 'openspec') await openspecPreflight(repo, o.slug, forkFrom);
+  // Last, as they change things: only a start that passed every check moves the base or adds a Paradev project.
+  await bringBaseCurrent(repo, baseBranch);
+  const projectId = await resolveProject(repo);
+
+  const ws = await sup.workspaceCreate({ projectId, name: o.slug, branch, baseBranch });
+  if (ws.alreadyExists) throw new Error(`A workspace for ${branch} already exists. Resume its run, or archive it first.`);
+  const dir = await sup.workspaceField(ws.id, 'worktreePath');
+  const baseSha = await g.head(dir);
+  const first = cfg.stages[0].id;
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
+  const st: RunState = {
+    version: 2, id: `${o.slug}-${stamp}`, slug: o.slug, repo, dir, workspaceId: ws.id,
+    branch: (await sup.workspaceField(ws.id, 'branch').catch(() => branch)) || branch,
+    baseBranch, baseSha, brief, driverCommit: await driverCommit(), setupDone: false,
+    current: first, status: 'running', attempts: 0, reviewRounds: 0, transitions: 0,
+    stageStart: { [first]: baseSha }, feedback: [], notes: [], history: [], activeTerminals: [],
+  };
+  // Saved before anything that can fail, so the new workspace always has a run to resume.
+  await save(st);
+  await claimRun(st.id);
+  console.log(`Run ${st.id}\nProfile ${cfg.profile}\nWorkspace ${ws.id}\nWorktree ${dir}\n`);
+  await freezeConfig(st.id, cfg);
+  await freezePrompts(st.id);
+  if (!(await setUp(st, cfg))) return;
+  await drive(st, cfg);
+}
+
+async function resume(id: string, o: { approve?: boolean; note?: string; goto?: string }) {
+  const st = await load(id);
+  if (st.status === 'done') throw new Error('That run is already done.');
+  await claimRun(id);
+  // No stage runs before setup succeeds, so a config fixed after a failed setup still applies.
+  const cfg = st.setupDone ? await frozenConfig(id) : await resolveConfig(st.repo);
+  const now = await driverCommit();
+  if (!st.setupDone) {
+    const missing = missingPrompts(cfg);
+    if (missing.length) throw new Error(`The template's agents need ${missing.join(', ')}, which no prompt folder has. Add them to ${join(SUPERPIPE_HOME, 'prompts')}.`);
+    st.driverCommit = now;
+    // No stage has run, and the re-resolved template may start with a different one.
+    st.current = cfg.stages[0].id;
+    st.stageStart = { [st.current]: await g.head(st.dir) };
+  } else if (st.driverCommit && now && now !== st.driverCommit) {
+    console.warn(`Warning: ${CMD} has moved from ${st.driverCommit.slice(0, 8)} to ${now.slice(0, 8)} since this run started. Its prompts and config are frozen, but the driver running it is the new one.`);
+  }
+  await resumeRun(st, cfg, o);
+  if (!st.setupDone) {
+    await freezeConfig(id, cfg);
+    await freezePrompts(id);
+    if (!(await setUp(st, cfg))) return;
+  }
+  await drive(st, cfg);
+}
+
+/** Stops the run's live driver, if it has one, and resumes the run at another stage in its place. */
+async function steer(id: string, o: { to?: string; note?: string }) {
+  if (!o.to) throw new Error(USAGE);
+  const st = await load(id);
+  // Checked before the driver is stopped, which a typo shouldn't do.
+  const cfg = st.setupDone ? await frozenConfig(id) : await resolveConfig(st.repo);
+  if (!cfg.stages.some((s) => s.id === o.to)) throw new Error(`--to must be one of ${cfg.stages.map((s) => s.id).join(', ')}`);
+  const pid = await liveDriver(id);
+  if (pid) {
+    // As Ctrl-C would: its handler exits and takes the pid file, and the resume settles whatever it was doing.
+    process.kill(pid, 'SIGINT');
+    for (const until = Date.now() + 30_000; await liveDriver(id); await new Promise((r) => setTimeout(r, 200))) {
+      if (Date.now() > until) throw new Error(`The driver (pid ${pid}) didn't stop within 30s. Stop it yourself, then run \`${CMD} resume ${id} --goto ${o.to}\`.`);
+    }
+    console.log(`Stopped the driver (pid ${pid}).`);
+  }
+  await resume(id, { goto: o.to, note: o.note });
+}
+
+async function status(id: string) {
+  const st = await load(id);
+  const pid = st.status === 'running' ? await liveDriver(id) : undefined;
+  const driver = st.status !== 'running' ? '' : pid ? `, driven by pid ${pid}` : `, but no driver is running it: resume with \`${CMD} resume ${id}\``;
+  console.log(`${st.id}: ${st.status} at ${st.current}${driver} (attempt ${st.attempts + 1}, ${st.transitions} stage runs since the run started or was last resumed)`);
+  console.log(`worktree ${st.dir}  branch ${st.branch}`);
+  const cfg = st.setupDone ? await frozenConfig(id) : await resolveConfig(st.repo);
+  const ids = cfg.stages.map((s) => s.id);
+  const at = ids.indexOf(st.current);
+  const advanced = new Set(st.history.filter((h) => h.event === 'advance').map((h) => h.stage));
+  const now = st.status === 'done' ? '✓' : st.status === 'paused' ? '⏸' : '▶';
+  console.log('\nStages (✓ done, ▶ running, ⏸ paused, · to come, – skipped):');
+  for (const [i, s] of ids.entries()) console.log(`  ${i === at ? now : i > at ? '·' : advanced.has(s) ? '✓' : '–'} ${s}`);
+  if (st.pause) console.log(`\nPaused (${st.pause.kind}): ${st.pause.message}`);
+  console.log('\nHistory:');
+  for (const h of st.history.slice(-20)) console.log(`  ${h.ts.slice(5, 16)} ${h.stage.padEnd(12)} ${h.event.padEnd(8)} ${h.detail.replace(/\s+/g, ' ').slice(0, 140)}`);
+}
+
+async function showLog(id: string, o: { verdicts?: boolean }) {
+  for (const line of (await readFile(join(runDir(id), 'log.jsonl'), 'utf8')).split('\n').filter(Boolean)) {
+    const e = JSON.parse(line);
+    if (o.verdicts && !e.verdict) continue;
+    console.log(`${e.ts.slice(5, 19)} ${e.stage.padEnd(12)} ${e.msg}`);
+    if (e.verdict?.reason) console.log(`  reason: ${e.verdict.reason}`);
+    if (e.verdict?.summary && e.verdict.summary !== e.verdict.reason) console.log(`  summary: ${e.verdict.summary}`);
+  }
 }
 
 /** Run one agent through the driver's real supervision code, outside any pipeline run. */
@@ -161,7 +346,7 @@ async function probe(o: { workspace?: string; agent?: string; model?: string; ef
   await writeFile(join(dir, '.pipeline/run/.gitignore'), '*\n');
   const rel = '.pipeline/run/verdict-probe.json';
   await rm(join(dir, rel), { force: true });
-  const json = JSON.stringify({ stage: 'spec', verdict: 'advance', summary: 'probe', reason: 'probe' });
+  const json = JSON.stringify({ stage: 'probe', verdict: 'advance', summary: 'probe', reason: 'probe' });
   const write = `write exactly this JSON on one line to the file ${rel}, then stop: ${json}`;
   const prompt = mode === 'idle'
     ? 'Reply with the single word hello. Do not create or modify any files.'
@@ -169,7 +354,9 @@ async function probe(o: { workspace?: string; agent?: string; model?: string; ef
       // opencode kills a shell command after 120s by default, so the stall must fire first:
       // run with PIPELINE_POLL_MS=1000 and --stall-sec 20 or less.
       ? `Run exactly this shell command and wait for it to finish: sleep 900. Then ${write}`
-      : `Do nothing except this: ${write}`;
+      : mode === 'ask'
+        ? `Ask me what my favourite colour is, then end your turn and wait for my reply. Once I've replied, ${write}`
+        : `Do nothing except this: ${write}`;
 
   const strategy = (await sup.hasAgentsWait()) ? 'agents wait, or polling if it reports no state' : 'polling';
   console.log(`Probing ${o.agent}${o.model ? `:${o.model}` : ''} (mode: ${mode}, supervision: ${strategy})`);
@@ -178,9 +365,9 @@ async function probe(o: { workspace?: string; agent?: string; model?: string; ef
   console.log(`terminal ${sessionId}`);
   try {
     const r = await supervise({
-      workspaceId: o.workspace, terminalId: sessionId, label: o.agent, stage: 'spec',
+      workspaceId: o.workspace, terminalId: sessionId, label: o.agent, stage: 'probe', targets: [],
       verdictAbs: join(dir, rel), timeoutSec: 600, humanWaitSec: 600,
-      stallSec: Number(o['stall-sec'] ?? 60),
+      stallSec: Number(o['stall-sec'] ?? 60), fatalPhrases: [], interactive: mode === 'ask',
       nudgeText: `Now ${write}`,
       invalidText: (e) => `That file is invalid (${e}). Now ${write}`,
       log: async (m) => console.log(`  ${((Date.now() - t0) / 1000).toFixed(0)}s ${m}`),
@@ -194,123 +381,27 @@ async function probe(o: { workspace?: string; agent?: string; model?: string; ef
   }
 }
 
-async function resume(id: string, o: { approve?: boolean; note?: string; goto?: string; 'keep-work'?: boolean }) {
-  const st = await load(id);
-  if (st.status === 'done') throw new Error('That run is already done.');
-  await claimRun(id);
-  // No stage runs before setup succeeds, so a profile fixed after a failed setup can still apply.
-  const cfg = st.setupDone === false ? await resolveConfig(st.repo) : await frozenConfig(id);
-  const now = await superpipeCommit();
-  if (st.setupDone === false) {
-    await freezeConfig(id, cfg);
-    await freezePrompts(id);
-    st.superpipe = now;
-  } else if (st.superpipe && now && now !== st.superpipe) {
-    console.warn(`Warning: superpipe has moved from ${st.superpipe.slice(0, 8)} to ${now.slice(0, 8)} since this run started. Its prompts and config are frozen, but the driver running it is the new one.`);
-  }
-  st.notes ??= [];
-  if (o.note) st.notes.push(o.note);
-
-  for (const t of st.activeTerminals) await sup.terminalsClose(st.workspaceId, t).catch(() => undefined);
-  st.activeTerminals = [];
-  // A crash mid-launch leaves its deny rules behind.
-  await releaseDenies(st);
-
-  if (o.goto) {
-    if (!isStage(o.goto)) throw new Error(`--goto must be one of ${STAGES.join(', ')}`);
-    const pending = st.pause?.pendingRevert;
-    const reason = [
-      o.note ? `The human sent the run back here: ${o.note}` : 'The human sent the run back here.',
-      // Redirecting a pending revert keeps what the reviewers found, wherever the work goes.
-      ...(pending ? [`The reviewers had asked for a revert to ${pending.target}: ${pending.reason}`] : []),
-    ].join('\n\n');
-    if (o['keep-work']) await jumpToDraft(st, cfg, o.goto, reason);
-    else await jumpTo(st, o.goto, reason, 'goto');
-  } else if (st.status === 'paused' && st.pause) {
-    const p = st.pause;
-    if (p.kind === 'approval' && !o.approve) throw new Error(`Paused for approval: ${p.message}\nPass --approve, or --goto <stage> --note "..." to redirect.`);
-    if (p.pendingRevert) {
-      await jumpTo(st, p.pendingRevert.target, p.pendingRevert.reason, 'revert');
-      st.restorePending = true;
-    } else if (p.kind === 'escalation') {
-      st.attempts = 0;
-      st.reviewRounds = 0;
-      if (o['keep-work']) {
-        // Continue from whatever is committed in the worktree now (e.g. a draft restored from the reflog).
-        st.retryBase = await g.head(st.dir);
-      } else {
-        // Re-run the stage from its start, with a fresh attempt budget.
-        await g.resetHard(st.dir, st.stageStart[st.current]!);
-        delete st.retryBase;
-      }
-    }
-    st.history.push({ ts: new Date().toISOString(), stage: st.current, event: 'approve', detail: o.note ?? p.message });
-  } else if (!o['keep-work']) {
-    // Interrupted mid-stage (Ctrl-C, crash, reboot): throw away the partial attempt.
-    await g.resetHard(st.dir, st.retryBase ?? st.stageStart[st.current]!);
-  } else {
-    // Interrupted, keeping what's committed: a later retry must come back to it, not reset past it.
-    st.retryBase = await g.head(st.dir);
-  }
-
-  st.status = 'running';
-  // The cap catches ping-pong while nobody is watching, so a human resume starts a fresh count.
-  st.transitions = 0;
-  delete st.pause;
-  await save(st);
-  if (st.setupDone === false && !(await setUp(st, cfg))) return;
-  await drive(st, cfg);
-}
-
-async function status(id: string) {
-  const st = await load(id);
-  console.log(`${st.id}: ${st.status} at ${st.current} (attempt ${st.attempts + 1}, ${st.transitions} transitions since the run started or was last resumed)`);
-  console.log(`worktree ${st.dir}  branch ${st.branch}`);
-  if (st.pause) console.log(`\nPaused (${st.pause.kind}): ${st.pause.message}`);
-  console.log('\nHistory:');
-  for (const h of st.history.slice(-20)) console.log(`  ${h.ts.slice(5, 16)} ${h.stage.padEnd(9)} ${h.event.padEnd(8)} ${h.detail.replace(/\s+/g, ' ').slice(0, 140)}`);
-}
-
-async function showLog(id: string, o: { verdicts?: boolean }) {
-  for (const line of (await readFile(join(runDir(id), 'log.jsonl'), 'utf8')).split('\n').filter(Boolean)) {
-    const e = JSON.parse(line);
-    if (o.verdicts && !e.verdict) continue;
-    console.log(`${e.ts.slice(5, 19)} ${e.stage.padEnd(9)} ${e.msg}`);
-    if (e.verdict?.reason) console.log(`  reason: ${e.verdict.reason}`);
-    if (e.verdict?.summary && e.verdict.summary !== e.verdict.reason) console.log(`  summary: ${e.verdict.summary}`);
-  }
-}
-
 async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
       slug: { type: 'string' }, brief: { type: 'string' }, repo: { type: 'string' }, branch: { type: 'string' },
-      approve: { type: 'boolean' }, note: { type: 'string' }, goto: { type: 'string' }, 'keep-work': { type: 'boolean' },
+      approve: { type: 'boolean' }, note: { type: 'string' }, goto: { type: 'string' }, to: { type: 'string' }, verdicts: { type: 'boolean' },
       workspace: { type: 'string' }, agent: { type: 'string' }, model: { type: 'string' }, effort: { type: 'string' },
-      mode: { type: 'string' }, 'stall-sec': { type: 'string' }, verdicts: { type: 'boolean' },
+      mode: { type: 'string' }, 'stall-sec': { type: 'string' },
     },
   });
   const [cmd, id] = positionals;
-
-  // Ahead of the SIGINT handler, whose advice is about resuming a run.
+  if (cmd === 'start') return start(values);
+  if (cmd === 'resume' && id) return resume(id, values);
+  if (cmd === 'steer' && id) return steer(id, values);
+  if (cmd === 'status' && id) return status(id);
+  if (cmd === 'log' && id) return showLog(id, values);
+  if (cmd === 'config') return console.log(JSON.stringify(await resolveConfig(resolve(values.repo ?? '.')), null, 2));
   if (cmd === 'profile' && !id) return buildProfile(resolve(values.repo ?? '.'));
   if (cmd === 'profile' && id === 'check') return checkProfile(resolve(values.repo ?? '.'));
   if (cmd === 'profile' && id === 'export') return exportProfile(resolve(values.repo ?? '.'));
   if (cmd === 'profile' && id === 'import' && positionals[2]) return importProfile(positionals[2]);
-
-  // Ctrl-C leaves state.json saying "running" with activeTerminals listed;
-  // resume closes those terminals and restarts the interrupted stage cleanly.
-  process.on('SIGINT', () => {
-    console.log('\nInterrupted. Resume with `superpipe resume <run-id>`.');
-    process.exit(130);
-  });
-
-  if (cmd === 'start') return start(values);
-  if (cmd === 'resume' && id) return resume(id, values);
-  if (cmd === 'status' && id) return status(id);
-  if (cmd === 'log' && id) return showLog(id, values);
-  if (cmd === 'config') return console.log(JSON.stringify(await resolveConfig(resolve(values.repo ?? '.')), null, 2));
   if (cmd === 'probe') return probe(values);
   console.log(USAGE);
   process.exit(1);

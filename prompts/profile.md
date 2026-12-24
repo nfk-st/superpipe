@@ -22,7 +22,7 @@ Read the README's "Profiles" section first: it documents every field. Then read 
 ## Rules
 
 - Write only the profile file. Change nothing in this repo, and don't commit.
-- Don't set the lineup, gates, limits or timeouts: `gates`, `limits`, or a stage's `author`, `reviewers` or `timeoutSec`. They're each operator's own, and superpipe refuses a profile that sets them. Don't set `paradev.projectId` either.
+- Don't set `template`, `gates` or `limits`. Under `stages.<stage>`, set only `checks`, `extraWritable`, `extraForbidden` or `forbiddenExcept`. The template, lineup, limits and timeouts are each operator's own, and superpipe refuses a profile that sets them.
 - Try the commands you choose here, if the user lets you. superpipe checks the profile in a fresh worktree once you finish.
 - If you learn something every agent in this repo should know, suggest adding it to the repo's instruction file. Don't write it yourself.
 - Once the file is written, tell the user to exit (`/exit`), so superpipe can check it.

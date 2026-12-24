@@ -1,0 +1,57 @@
+{
+  "stages": [
+    { "id": "grill", "author": { "agent": "claude", "model": "opus", "effort": "high" }, "interactive": true },
+    {
+      "id": "spec",
+      "author": { "agent": "claude", "model": "fable", "effort": "max" },
+      "reviewers": [{ "agent": "claude", "model": "opus", "effort": "max" }],
+      "writes": ["{paths.spec}"],
+      "commitType": "docs",
+      "approveRevert": true
+    },
+    { "id": "approve-spec", "human": true },
+    {
+      "id": "tests",
+      "author": { "agent": "claude", "model": "opus", "effort": "xhigh" },
+      "reviewers": [{ "agent": "claude", "model": "fable", "effort": "high" }],
+      "writes": ["{paths.tests}"],
+      "gate": "red",
+      "commitType": "test"
+    },
+    {
+      "id": "implement",
+      "author": { "agent": "claude", "model": "sonnet", "effort": "xhigh" },
+      "timeoutSec": 5400,
+      "writes": ["**"],
+      "forbids": ["{paths.spec}", "{paths.tests}"],
+      "gate": "green",
+      "commitType": "feat"
+    },
+    {
+      "id": "review",
+      "reviewers": [
+        { "agent": "claude", "model": "fable", "effort": "max" },
+        { "agent": "claude", "model": "opus", "effort": "max" }
+      ],
+      "gate": "green"
+    },
+    { "id": "approve-ship", "human": true },
+    {
+      "id": "ship",
+      "author": { "agent": "claude", "model": "sonnet", "effort": "medium" },
+      "timeoutSec": 1200,
+      "writes": ["{paths.changelog}"],
+      "gate": "green",
+      "pr": true
+    },
+    {
+      "id": "steward",
+      "author": { "agent": "claude", "model": "sonnet", "effort": "high" },
+      "watch": "pr",
+      "writes": ["**"],
+      "forbids": ["{paths.spec}", "{paths.tests}"],
+      "gate": "green",
+      "commitType": "fix"
+    }
+  ]
+}

@@ -1,8 +1,12 @@
 import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { join, resolve as resolvePath } from 'node:path';
 
-export function git(dir: string, args: string[]): Promise<string> {
+export function git(dir: string, args: string[], env?: Record<string, string>): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('git', ['-C', dir, ...args], { maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+    // Fetch and commit start a detached auto-maintenance, whose repack deletes loose objects a rebase may be writing.
+    execFile('git', ['-C', dir, '-c', 'maintenance.auto=false', ...args], { maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env } }, (err, stdout, stderr) => {
       if (err) reject(new Error(`git ${args.join(' ')}: ${String(stderr || err.message).trim()}`));
       else resolve(String(stdout));
     });
@@ -10,6 +14,9 @@ export function git(dir: string, args: string[]): Promise<string> {
 }
 
 export const head = async (dir: string) => (await git(dir, ['rev-parse', 'HEAD'])).trim();
+
+/** Puts HEAD back on `branch` without touching the index or tree, so an agent's `git switch` can't take the run off it. */
+export const attach = (dir: string, branch: string) => git(dir, ['symbolic-ref', 'HEAD', `refs/heads/${branch}`]);
 
 /** Back to `sha`, discarding tracked and untracked changes. Ignored files (.pipeline/run) survive. */
 export async function resetHard(dir: string, sha: string) {
@@ -39,52 +46,78 @@ export async function commitAll(dir: string, message: string): Promise<{ sha: st
   return { sha: await head(dir), committed: true };
 }
 
-/** Outside `refs/tags/`, so a run leaves nothing in `git tag` or `git push --tags`. */
-export const checkpoint = (dir: string, runId: string, name: string) => git(dir, ['update-ref', `refs/superpipe/${runId}/${name}`, 'HEAD']);
-
-/** A run's highest-numbered `<nn>-<stage>` checkpoint and its commit, or undefined if that stage never advanced. */
-export async function latestCheckpoint(dir: string, runId: string, stage: string): Promise<{ ref: string; commit: string } | undefined> {
-  const seq = (r: string) => Number(r.slice(r.lastIndexOf('/') + 1).split('-')[0]);
-  const refs = (await git(dir, ['for-each-ref', '--format=%(refname)', `refs/superpipe/${runId}`])).split('\n').filter((r) => r.endsWith(`-${stage}`));
-  const ref = refs.sort((a, b) => seq(a) - seq(b)).at(-1);
-  return ref ? { ref, commit: (await git(dir, ['rev-parse', `${ref}^{commit}`])).trim() } : undefined;
-}
-
-/** Not `<nn>-<stage>`, so `latestCheckpoint` never takes a saved draft for an advance. */
-const draftRef = (runId: string, stage: string) => `refs/superpipe/${runId}/drafts/${stage}`;
-
-/** Saves HEAD plus the worktree's changes, except `skip`, as the stage's draft. Leaves HEAD and the worktree as they were. */
-export async function saveDraft(dir: string, runId: string, stage: string, skip: string[], message: string) {
-  await git(dir, ['add', '-A']);
-  if (skip.length) await git(dir, ['--literal-pathspecs', 'reset', '-q', 'HEAD', '--', ...skip]);
-  const tree = (await git(dir, ['write-tree'])).trim();
-  const commit = (await git(dir, ['commit-tree', tree, '-p', 'HEAD', '-m', message])).trim();
-  await git(dir, ['update-ref', draftRef(runId, stage), commit]);
-  await git(dir, ['reset', '-q']);
-  return draftRef(runId, stage);
-}
-
-export async function savedDraft(dir: string, runId: string, stage: string): Promise<{ ref: string; commit: string } | undefined> {
-  const ref = draftRef(runId, stage);
-  const commit = (await git(dir, ['for-each-ref', '--format=%(objectname)', ref])).trim();
-  return commit ? { ref, commit } : undefined;
-}
-
-export const dropDraft = (dir: string, runId: string, stage: string) => git(dir, ['update-ref', '-d', draftRef(runId, stage)]);
-
-export const treeOf = async (dir: string, rev: string) => (await git(dir, ['rev-parse', `${rev}^{tree}`])).trim();
-
-/** Paths that differ between two commits, with their A/M/D status. `-z`: without it git quotes non-ASCII paths. */
-export async function diffNameStatus(dir: string, from: string, to: string): Promise<{ status: string; path: string }[]> {
-  const parts = (await git(dir, ['diff', '--name-status', '--no-renames', '-z', from, to])).split('\0');
-  const out: { status: string; path: string }[] = [];
-  for (let i = 0; i + 1 < parts.length; i += 2) out.push({ status: parts[i], path: parts[i + 1] });
-  return out;
-}
-
 /** Makes `paths` match `source` in the index and worktree, deleting those it lacks. Literal: `[id].vue` isn't a glob. */
 export const restorePaths = (dir: string, source: string, paths: string[]) =>
   git(dir, ['--literal-pathspecs', 'restore', `--source=${source}`, '--staged', '--worktree', '--', ...paths]);
+
+/** The paths a stopped rebase left unmerged. */
+export const conflicted = async (dir: string) => (await git(dir, ['diff', '--name-only', '--diff-filter=U', '-z'])).split('\0').filter(Boolean);
+
+/** Whether a rebase is stopped in this worktree, whoever started it. */
+export async function rebasing(dir: string) {
+  for (const d of ['rebase-merge', 'rebase-apply']) {
+    if (existsSync(resolvePath(dir, (await git(dir, ['rev-parse', '--git-path', d])).trim()))) return true;
+  }
+  return false;
+}
+
+/**
+ * One step of a rebase, with no hooks, as for the driver's commits, and no editor: continuing after a conflict opens
+ * one for the commit's message. A step that stops on conflicts stays stopped. One that fails otherwise is aborted,
+ * which puts the branch back where it was.
+ */
+async function rebaseStep(dir: string, args: string[]): Promise<{ error?: string; conflicts: string[] }> {
+  try {
+    await git(dir, ['-c', 'core.hooksPath=/dev/null', 'rebase', ...args], { GIT_EDITOR: 'true' });
+    return { conflicts: [] };
+  } catch (e) {
+    const conflicts = await conflicted(dir);
+    if (!conflicts.length) await git(dir, ['rebase', '--abort']).catch(() => undefined);
+    return { error: (e as Error).message, conflicts };
+  }
+}
+
+/** Replays the commits after `upstream` onto `onto`. */
+export const rebaseOnto = (dir: string, onto: string, upstream: string) => rebaseStep(dir, ['--onto', onto, upstream]);
+
+/** Commits the resolved stop, and replays the rest. */
+export const rebaseContinue = (dir: string) => rebaseStep(dir, ['--continue']);
+
+/** Every index entry, by path, unmerged stages included: a conflict stop's index, which `write-tree` can't save. */
+export async function indexEntries(dir: string): Promise<Map<string, string>> {
+  const entries = new Map<string, string>();
+  for (const e of (await git(dir, ['ls-files', '--stage', '-z'])).split('\0').filter(Boolean)) {
+    const path = e.slice(e.indexOf('\t') + 1);
+    entries.set(path, entries.has(path) ? `${entries.get(path)}\n${e}` : e);
+  }
+  return entries;
+}
+
+/**
+ * Puts every path but `keep` back as the stop `before` had it, in the index and the worktree, whether the turn edited,
+ * staged, deleted or created it. Returns those paths.
+ */
+export async function restoreStop(dir: string, before: Map<string, string>, keep: string[]): Promise<string[]> {
+  const after = await indexEntries(dir);
+  const staged = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p));
+  const edited = (await git(dir, ['diff', '--name-only', '-z'])).split('\0');
+  const created = (await git(dir, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0');
+  const paths = [...new Set([...staged, ...edited, ...created])].filter((p) => p && !keep.includes(p));
+  if (!paths.length) return [];
+  await git(dir, ['update-index', '--force-remove', '--', ...paths]);
+  // Only merged entries: a path with unmerged stages is a conflicted one, which `keep` has.
+  const back = paths.filter((p) => before.has(p));
+  if (back.length) {
+    const cacheinfo = back.flatMap((p) => {
+      const [mode, sha] = before.get(p)!.split(/\s/);
+      return ['--cacheinfo', `${mode},${sha},${p}`];
+    });
+    await git(dir, ['update-index', '--add', ...cacheinfo]);
+    await git(dir, ['checkout-index', '--force', '--', ...back]);
+  }
+  for (const p of paths.filter((p) => !before.has(p))) await rm(join(dir, p), { force: true });
+  return paths;
+}
 
 /** A git command whose exit status is the answer: 0 is yes, 1 is no. `git()` would treat 1 as a failure. */
 function gitTest(dir: string, args: string[]): Promise<boolean> {
@@ -97,11 +130,11 @@ function gitTest(dir: string, args: string[]): Promise<boolean> {
   });
 }
 
+/** Whether `a` is `b` or an ancestor of it. A commit this repo doesn't have is neither. */
+export const isAncestor = (dir: string, a: string, b: string) => gitTest(dir, ['merge-base', '--is-ancestor', a, b]).catch(() => false);
+
 /** Whether git ignores `path`, which needn't exist yet. A tracked file counts as not ignored. */
 export const isIgnored = (dir: string, path: string) => gitTest(dir, ['check-ignore', '-q', path]);
-
-/** Whether `a` is `b` or an ancestor of it. */
-export const isAncestor = (dir: string, a: string, b: string) => gitTest(dir, ['merge-base', '--is-ancestor', a, b]);
 
 export async function defaultBranch(dir: string) {
   try {

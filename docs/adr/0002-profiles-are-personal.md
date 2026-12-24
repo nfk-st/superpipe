@@ -14,5 +14,5 @@ A profile names the team's private repos, their projects and their commands. So 
 ## Consequences
 
 - Operators' copies of one repo's profile can drift apart, which ADR 0001 avoided. The fix is to export the corrected profile again.
-- superpipe ships no team profiles, but still reads a `repos/` folder in its own checkout. A personal profile for the same repo still wins outright.
-- Nothing superpipe-specific is committed to a repo, and a profile still can't set what the operator owns: the lineup, gates, limits and timeouts.
+- superpipe reads profiles from the operator's folder only. It ships none, and no longer reads a `repos/` folder in its own checkout.
+- Nothing superpipe-specific is committed to a repo, and a profile still can't set what the operator owns: the template, the lineup and the limits.

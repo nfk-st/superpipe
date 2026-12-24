@@ -1,23 +1,27 @@
 /**
- * Where a run's config comes from, each layer merged over the one before: superpipe's `defaults.json`,
- * the operator's own `config.json`, the spec preset, then the repo's profile. A profile is found by the
- * repo's `origin` remote, among the operator's personal profiles first and then superpipe's team ones.
- * The resolved config is frozen into the run directory at start, so no later edit to any layer changes
- * a run already under way.
+ * Where a run's config comes from. Its stages come from a template, which the operator's config names. Every other
+ * key is merged layer over layer: superpipe's `defaults.json`, the operator's own `config.json`, the spec preset,
+ * then the repo's profile, found by the repo's `origin` remote. Each layer's `stages.<id>` merges into the template's
+ * stage of that id. The resolved config is frozen into the run directory at start, so no later edit to any layer,
+ * the template included, changes a run already under way.
  */
 import { existsSync } from 'node:fs';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runDir, SUPERPIPE_HOME } from './driver.ts';
 import * as g from './git.ts';
 import type { Config } from './types.ts';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const TEAM_REPOS = process.env.PIPELINE_REPOS_DIR ?? join(ROOT, 'repos');
+export const CMD = 'superpipe';
+/** The operator's own folder: their config, templates, profiles and runs. */
+export const SUPERPIPE_HOME = process.env.PIPELINE_HOME ?? join(homedir(), '.superpipe');
 export const PERSONAL_REPOS = join(SUPERPIPE_HOME, 'repos');
+export const runDir = (id: string) => join(SUPERPIPE_HOME, 'runs', id);
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULTS_FILE = join(ROOT, 'defaults.json');
 const OPERATOR_FILE = join(SUPERPIPE_HOME, 'config.json');
+const TEMPLATE_DIRS = [join(SUPERPIPE_HOME, 'templates'), join(ROOT, 'templates')];
 
 export type Json = Record<string, unknown>;
 
@@ -34,7 +38,7 @@ export const isObject = (v: unknown): v is Json => typeof v === 'object' && v !=
 
 /**
  * Objects merge key by key; anything else, arrays included, is replaced by the later layer.
- * So is an `author`: an operator's codex author must not inherit the default's Claude model.
+ * So is an `author`: an operator's codex author must not inherit the template's Claude model.
  */
 export function merge(base: Json, over: Json): Json {
   const out: Json = { ...base };
@@ -50,49 +54,99 @@ export function remoteKey(url: string): string {
   return (scheme ? scheme[1] : scp ? `${scp[1]}/${scp[2]}` : u).toLowerCase();
 }
 
-/** The first profile in `dir`, in file-name order, whose remote keys as `want`. */
-async function firstMatch(dir: string, want: string): Promise<{ file: string; profile: Json } | undefined> {
-  const files = existsSync(dir) ? (await readdir(dir)).filter((f) => f.endsWith('.json')).sort() : [];
+/** The first profile, in file-name order, whose remote keys as `want`. */
+async function firstMatch(want: string): Promise<{ file: string; profile: Json } | undefined> {
+  const files = existsSync(PERSONAL_REPOS) ? (await readdir(PERSONAL_REPOS)).filter((f) => f.endsWith('.json')).sort() : [];
   for (const f of files) {
-    const profile = await readJson(join(dir, f));
-    if (typeof profile.remote === 'string' && remoteKey(profile.remote) === want) return { file: join(dir, f), profile };
+    const profile = await readJson(join(PERSONAL_REPOS, f));
+    if (typeof profile.remote === 'string' && remoteKey(profile.remote) === want) return { file: join(PERSONAL_REPOS, f), profile };
   }
   return undefined;
 }
 
-/** Personal profiles first, so an operator can stand in for a broken team profile without waiting for its fix. */
-export async function findProfile(repo: string): Promise<{ file: string; profile: Json; team: boolean }> {
+export async function findProfile(repo: string): Promise<{ file: string; profile: Json }> {
   const origin = await g.git(repo, ['remote', 'get-url', 'origin']).catch((e: Error) => {
     throw new Error(`A profile is matched by the repo's origin remote, and ${repo} has none: ${e.message}`);
   });
   const want = remoteKey(origin);
-  for (const dir of [PERSONAL_REPOS, TEAM_REPOS]) {
-    const hit = await firstMatch(dir, want);
-    if (hit) return { ...hit, team: dir === TEAM_REPOS };
-  }
-  throw new Error(`No profile in ${PERSONAL_REPOS} or ${TEAM_REPOS} whose "remote" is ${want}, the origin of ${repo}.`);
+  const hit = await firstMatch(want);
+  if (!hit) throw new Error(`No profile in ${PERSONAL_REPOS} whose "remote" is ${want}, the origin of ${repo}.`);
+  return hit;
 }
 
 /**
- * Where a built or imported profile is saved: over the personal profile that already matches, since a second
- * one could sort first and silently outrank it. Otherwise a file named for the whole remote, so no two remotes share one.
+ * Where a built or imported profile is saved: over the profile that already matches, since a second one could sort
+ * first and silently outrank it. Otherwise a file named for the whole remote, so no two remotes share one.
  */
 export async function profileTarget(remote: string): Promise<string> {
-  return (await firstMatch(PERSONAL_REPOS, remoteKey(remote)))?.file ?? join(PERSONAL_REPOS, `${remoteSlug(remote)}.json`);
+  return (await firstMatch(remoteKey(remote)))?.file ?? join(PERSONAL_REPOS, `${remoteSlug(remote)}.json`);
 }
 
 /** A file name for the whole remote: `git@github.com:Org/Repo.git` → `github-com-org-repo`. */
 export const remoteSlug = (remote: string) => remoteKey(remote).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-/** What a profile may not set: the lineup, gates, limits and timeouts follow the operator's accounts and taste, not the repo. */
-export function operatorKeys(profile: Json, team: boolean): string[] {
-  const keys = ['gates', 'limits'].filter((k) => k in profile);
-  for (const [stage, sc] of Object.entries(isObject(profile.stages) ? profile.stages : {})) {
-    if (isObject(sc)) keys.push(...['author', 'reviewers', 'timeoutSec'].filter((k) => k in sc).map((k) => `stages.${stage}.${k}`));
+export const operatorConfig = async (): Promise<Json> => (existsSync(OPERATOR_FILE) ? readJson(OPERATOR_FILE) : {});
+
+/** What a profile may set per stage. */
+const PROFILE_STAGE_KEYS = ['checks', 'extraWritable', 'extraForbidden', 'forbiddenExcept'];
+const STAGE_KEYS = ['id', 'human', 'author', 'interactive', 'reviewers', 'timeoutSec', 'writes', 'forbids', 'gate', 'commitType', 'approveRevert', 'pr', 'watch', ...PROFILE_STAGE_KEYS];
+const STAGE_ID = /^[a-z0-9][a-z0-9-]*$/;
+
+/** What a profile may not set: the template, lineup, limits and timeouts follow the operator's accounts and taste, not the repo. */
+export function operatorKeys(profile: Json): string[] {
+  const keys = ['template', 'gates', 'limits'].filter((k) => k in profile);
+  for (const [id, sc] of Object.entries(isObject(profile.stages) ? profile.stages : {})) {
+    if (isObject(sc)) keys.push(...Object.keys(sc).filter((k) => !PROFILE_STAGE_KEYS.includes(k)).map((k) => `stages.${id}.${k}`));
   }
-  // A project id names a project in one Paradev install, so every teammate's differs.
-  if (team && isObject(profile.paradev) && 'projectId' in profile.paradev) keys.push('paradev.projectId');
   return keys;
+}
+
+const unknownKeys = (where: string, stage: Json, allowed: string[]) => {
+  const bad = Object.keys(stage).filter((k) => !allowed.includes(k));
+  if (bad.length) throw new Error(`${where} has unknown key(s) ${bad.join(', ')}. A stage may set ${allowed.join(', ')}.`);
+};
+
+async function loadTemplate(name: string): Promise<Json[]> {
+  const file = STAGE_ID.test(name) ? TEMPLATE_DIRS.map((d) => join(d, `${name}.json`)).find((f) => existsSync(f)) : undefined;
+  if (!file) throw new Error(`No template named "${name}" in ${TEMPLATE_DIRS.join(' or ')}.`);
+  const stages = (await readJson(file)).stages;
+  if (!Array.isArray(stages) || !stages.length || !stages.every(isObject)) throw new Error(`${file} needs "stages": a list of stage objects.`);
+  const seen = new Set<unknown>();
+  for (const s of stages) {
+    if (typeof s.id !== 'string' || !STAGE_ID.test(s.id)) throw new Error(`${file}: every stage needs an "id" of lowercase letters, digits and dashes, and ${JSON.stringify(s.id)} isn't one.`);
+    if (seen.has(s.id)) throw new Error(`${file} has two stages called ${s.id}.`);
+    seen.add(s.id);
+    unknownKeys(`${file}'s stage ${s.id}`, s, STAGE_KEYS);
+  }
+  return stages;
+}
+
+/** Merges a layer's `stages.<id>` into the template's stage of that id. */
+function overlay(stages: Json[], over: unknown, source: string): Json[] {
+  if (over === undefined) return stages;
+  if (!isObject(over) || !Object.values(over).every(isObject)) throw new Error(`${source}: "stages" must map stage ids to objects.`);
+  const out = [...stages];
+  for (const [id, sc] of Object.entries(over) as [string, Json][]) {
+    const i = out.findIndex((s) => s.id === id);
+    if (i < 0) throw new Error(`${source} sets stages.${id}, and the template has no stage "${id}". Its stages: ${out.map((s) => s.id).join(', ')}.`);
+    unknownKeys(`${source}'s stages.${id}`, sc, STAGE_KEYS.filter((k) => k !== 'id'));
+    out[i] = merge(out[i], sc);
+  }
+  return out;
+}
+
+/** What only makes sense once every layer has had its say: an operator may give a stage its agents. */
+function checkStages(stages: Json[]) {
+  for (const s of stages) {
+    const agents = Boolean(s.author) || (Array.isArray(s.reviewers) && s.reviewers.length > 0);
+    if (s.human && agents) throw new Error(`Stage ${s.id} is a human stage, so it can't have an author or reviewers.`);
+    if (!s.human && !agents) throw new Error(`Stage ${s.id} has no author or reviewers. Give it one, or make it "human": true.`);
+    if (s.interactive && !s.author) throw new Error(`Stage ${s.id} is interactive, so it needs an author to talk with you.`);
+    if (s.watch !== undefined && s.watch !== 'pr') throw new Error(`Stage ${s.id} has watch ${JSON.stringify(s.watch)}; use "pr".`);
+    if (s.watch && !s.author) throw new Error(`Stage ${s.id} watches the PR, so it needs an author to act on what it sees.`);
+    if (s.watch && s !== stages.at(-1)) throw new Error(`Stage ${s.id} watches the PR until it merges, so it must be the last stage.`);
+    if (s.gate !== undefined && s.gate !== 'red' && s.gate !== 'green') throw new Error(`Stage ${s.id} has gate ${JSON.stringify(s.gate)}; use red or green.`);
+  }
 }
 
 const SPEC_CHANGE = 'openspec/changes/{slug}';
@@ -111,21 +165,45 @@ const PRESETS: Record<NonNullable<Config['preset']>, Json> = {
   },
 };
 
-const REQUIRED = ['commands.test', 'paths.spec', 'paths.specDoc', 'paths.tests', 'stages'];
+const REQUIRED = ['commands.test', 'paths.spec', 'paths.specDoc', 'paths.tests'];
+const withoutStages = ({ stages: _stages, ...rest }: Json) => rest;
 
 export async function resolveConfig(repo: string): Promise<Config> {
-  const { file, profile, team } = await findProfile(repo);
-  const { remote: _remote, ...facts } = profile;
-  const owned = operatorKeys(facts, team);
-  if (owned.length) {
-    throw new Error(`${file} sets ${owned.join(', ')}. The lineup, gates, limits and timeouts are each operator's own, in ${OPERATOR_FILE}, and a team profile can't name one Paradev install's project.`);
+  const operator = await operatorConfig();
+  if ('gates' in operator) {
+    throw new Error(`${OPERATOR_FILE} sets gates, which ${CMD} doesn't read. Approvals are template stages now: the default template pauses at approve-spec and approve-ship, and before a revert to spec. Remove "gates". To pause elsewhere, copy templates/default.json into ${TEMPLATE_DIRS[0]} under a new name, change it, and set "template" to that name.`);
   }
+  const { file, profile } = await findProfile(repo);
+  const { remote: _remote, ...facts } = profile;
+  const owned = operatorKeys(facts);
+  if (owned.length) throw new Error(`${file} sets ${owned.join(', ')}. A profile holds facts about the repo. The template, lineup, limits and timeouts are each operator's own, in ${OPERATOR_FILE}.`);
   const preset = (facts.preset ?? 'markdown') as string;
   if (!Object.hasOwn(PRESETS, preset)) throw new Error(`${file} has preset "${preset}"; use ${Object.keys(PRESETS).join(' or ')}.`);
-  const operator = existsSync(OPERATOR_FILE) ? await readJson(OPERATOR_FILE) : {};
-  const cfg = merge(merge(merge(await readJson(DEFAULTS_FILE), operator), PRESETS[preset as keyof typeof PRESETS]), { ...facts, preset, profile: file });
+  const presetLayer = PRESETS[preset as keyof typeof PRESETS];
+
+  const top = [await readJson(DEFAULTS_FILE), operator, presetLayer, { ...facts, preset, profile: file }].map(withoutStages).reduce(merge, {});
+  let stages = await loadTemplate(String(top.template));
+  stages = overlay(stages, operator.stages, OPERATOR_FILE);
+  // shortcut: presets are keyed by stage id, so a template that renames spec or implement loses their checks. Key them by role if one does.
+  const presetStages = Object.entries((presetLayer.stages ?? {}) as Json).filter(([id]) => stages.some((s) => s.id === id));
+  stages = overlay(stages, Object.fromEntries(presetStages), `the ${preset} preset`);
+  stages = overlay(stages, facts.stages, file);
+  checkStages(stages);
+
+  const cfg = { ...top, stages };
   const missing = REQUIRED.filter((path) => path.split('.').reduce<unknown>((o, k) => (isObject(o) ? o[k] : undefined), cfg) === undefined);
   if (missing.length) throw new Error(`${file} is missing ${missing.join(', ')} (and neither ${DEFAULTS_FILE} nor ${OPERATOR_FILE} supplies them).`);
+  // An empty phrase would match every screen, so every failed turn would pause the run as an account problem.
+  const fp = top.fatalPhrases;
+  if (fp !== undefined && !(Array.isArray(fp) && fp.every((p) => typeof p === 'string' && p.trim()))) throw new Error(`fatalPhrases must be a list of non-empty strings, and it's ${JSON.stringify(fp)}.`);
+  // A misspelt path would otherwise stand for no globs, silently emptying a stage's paths.
+  const known = new Set([...Object.keys(top.paths as Json), 'changelog']);
+  for (const s of stages) {
+    for (const glob of [...((s.writes ?? []) as string[]), ...((s.forbids ?? []) as string[])]) {
+      const name = String(glob).match(/^\{paths\.(\w+)\}$/)?.[1];
+      if (name && !known.has(name)) throw new Error(`Stage ${s.id} uses {paths.${name}}, and the paths a stage can use are ${[...known].join(', ')}.`);
+    }
+  }
   return cfg as unknown as Config;
 }
 

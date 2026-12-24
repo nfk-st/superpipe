@@ -4,6 +4,8 @@ Your job is to break these tests before the implementer games them. Assume the n
 
 Read the spec, the brief, and the tests in the diff named in context.md.
 
+If context.md has a "The test suite now" section, the branch already has code and the run came back here. Check that the new cases would catch what the run came back for, failing without that fix.
+
 ## Hunt for
 
 - **Uncovered acceptance criteria**, or criteria covered only on the happy path.

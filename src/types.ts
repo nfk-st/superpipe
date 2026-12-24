@@ -1,10 +1,3 @@
-export const STAGES = ['spec', 'tests', 'implement', 'review', 'ship'] as const;
-export type Stage = (typeof STAGES)[number];
-export type Role = 'author' | 'reviewer';
-
-export const stageIndex = (s: Stage) => STAGES.indexOf(s);
-export const isStage = (s: unknown): s is Stage => typeof s === 'string' && (STAGES as readonly string[]).includes(s);
-
 /** One agent launch: a Paradev preset id ("claude", "codex") or a host agent row UUID. */
 export interface AgentSpec {
   agent: string;
@@ -14,36 +7,68 @@ export interface AgentSpec {
   label?: string;
 }
 
+/** One stage of a template, after the operator's, the preset's and the profile's `stages.<id>` are merged into it. */
 export interface StageConfig {
-  /** The agent that produces the stage's output. Omit for review-only stages. */
+  /** Unique within the template: lowercase letters, digits and dashes. Reverts and `--goto` name it. */
+  id: string;
+  /** A pause for your approval, which `resume --approve` gives. A human stage has no agents. */
+  human?: boolean;
+  /** The agent that produces the stage's work. Omit for review-only stages. */
   author?: AgentSpec;
-  /** Run in parallel after the author's work passes the gates. Any revert sends the work back. */
+  /** The author talks with you in its terminal: when it stops to wait, the driver waits for you instead of nudging it. */
+  interactive?: boolean;
+  /** Run in parallel after the author's work passes the gate. Any revert sends the work back. */
   reviewers?: AgentSpec[];
   /** Per-agent working time limit, excluding time spent waiting for a human. */
   timeoutSec?: number;
+  /** Globs the author may write. `{paths.<name>}` stands for that profile path's globs, and `{slug}` for the run's slug. */
+  writes?: string[];
+  /** Carved out of `writes`. The pipeline's own files are always forbidden. */
+  forbids?: string[];
+  /**
+   * red: the test command must fail once the author is done, until the branch has code no stage up to this one may write.
+   * green: it and the profile's checks must pass.
+   */
+  gate?: 'red' | 'green';
+  /** The conventional-commit type when the author's own subject is malformed. Default chore. */
+  commitType?: string;
+  /** Pause before a revert to this stage. */
+  approveRevert?: boolean;
+  /** Push the branch and open the PR once this stage advances. */
+  pr?: boolean;
+  /**
+   * The last stage only. Watches the run's PR: each time CI fails on the head the run pushed, someone else comments or
+   * the human starts a comment with /superpipe, or a rebase onto the moved base conflicts or fails the gate, is one
+   * visit, whose work the driver pushes. The run ends when the PR merges or closes.
+   */
+  watch?: 'pr';
+  /** The four keys a profile may set: facts about the repo, not the operator's lineup or the template's shape. */
   extraWritable?: string[];
   extraForbidden?: string[];
   /** Carved out of this stage's forbidden globs. The pipeline's own files stay forbidden regardless. */
   forbiddenExcept?: string[];
-  /** Author stages only. Run after the write-policy check, before the gate, with `{slug}` substituted. At tests they mustn't need the implementation. */
+  /** Author stages only. Run after the write-policy check, before the gate, with `{slug}` substituted. */
   checks?: string[];
 }
 
 export interface Config {
+  /** The template's name: the operator's own in `<home>/templates`, else one shipped in `templates/`. */
+  template: string;
   /** The spec format. A profile's preset is merged between the operator's config and the profile. Default markdown. */
   preset?: 'markdown' | 'openspec';
   /** The profile file this config was resolved from. */
   profile?: string;
-  paradev?: {
-    /** Skip auto-detection from `paradev projects list`. Personal profiles only: the id belongs to one Paradev install. */
-    projectId?: string;
-  };
+  /** The CLI that `profile` starts to write a profile, with the prompt as its one argument. Read from the operator's config only. Default claude. */
+  profileAgent?: string;
+  /** Each: `{base}` stands for the commit the run forked from. */
   commands: {
     /** Exit 0 = pass. Run by the driver, never trusted from an agent's claim. */
     test: string;
-    /** Typecheck, lint, build: run after implement, review, ship. */
+    /** Typecheck, lint, build: run with the test command at every green gate. */
     checks?: string[];
   };
+  /** Phrases, beyond the built-in ones, that mark an agent's failure as a quota or login problem, so the run pauses instead of retrying. Matched in the screen's last 20 lines, ignoring case. */
+  fatalPhrases?: string[];
   paths: {
     /** Globs the spec stage owns. `{slug}` is substituted. */
     spec: string[];
@@ -54,15 +79,8 @@ export interface Config {
     /** Globs the ship stage may touch. */
     changelog?: string[];
   };
-  stages: Record<Stage, StageConfig>;
-  gates?: {
-    /** Pause for human approval after these stages advance. */
-    approveAfter?: Stage[];
-    /** Pause for human approval before these stages start. */
-    approveBefore?: Stage[];
-    /** Pause before executing any revert that targets these stages. */
-    approveRevertTo?: Stage[];
-  };
+  /** In the order a run walks them. */
+  stages: StageConfig[];
   limits?: {
     /** Failed attempts at one stage before escalating. Default 3. */
     maxAttemptsPerStage?: number;
@@ -75,6 +93,10 @@ export interface Config {
     defaultTimeoutSec?: number;
     /** Polling (a CLI without `agents wait`, or an agent that reports no state): a screen unchanged this long counts as idle. Default 240. */
     stallSec?: number;
+    /** How often a watch stage reads its PR. Default 60. */
+    watchSec?: number;
+    /** How long a watch stage waits for its PR to merge or close, since the watch began or the run was last resumed. Default 7. */
+    watchDays?: number;
   };
   /** Setup scripts run in the background; the driver waits for this file (worktree-relative) before starting. */
   setupReadyFile?: string;
@@ -84,10 +106,10 @@ export interface Config {
   setup?: string;
   /** The repo's own agent instructions, worktree-relative. Default: AGENTS.md, else CLAUDE.md. */
   instructions?: string;
-  /** After the tests stage the suite must fail. Turn off for pure refactors. Default true. */
+  /** False turns every red gate off, for pure refactors. Default true. */
   testsMustFailBeforeImplement?: boolean;
   ship?: {
-    /** Push and open a PR after ship. Default true. */
+    /** Push and open a PR at the stage marked `pr`. Default true. */
     push?: boolean;
     draftPr?: boolean;
     /** "none": PRs get a title only, for repos where a bot writes the summary. Default "pr.md". */
@@ -97,31 +119,27 @@ export interface Config {
   };
 }
 
-export interface Verdict {
-  stage: Stage;
-  verdict: 'advance' | 'revert' | 'blocked';
-  target?: Stage;
-  summary: string;
-  reason: string;
-  /** The commit subject for an author's work. Untrusted: the driver checks its shape and falls back to the summary. */
-  subject?: string;
-}
+export type Role = 'author' | 'reviewer';
 
 export interface HistoryEntry {
   ts: string;
-  stage: Stage;
-  event: 'enter' | 'advance' | 'retry' | 'revise' | 'revert' | 'escalate' | 'pause' | 'approve' | 'goto' | 'restore';
+  stage: string;
+  event: 'enter' | 'advance' | 'retry' | 'revise' | 'revert' | 'goto' | 'escalate' | 'pause' | 'approve' | 'resume';
   detail: string;
 }
 
 export interface Pause {
   kind: 'approval' | 'escalation';
   message: string;
-  gates?: string[];
-  pendingRevert?: { from: Stage; target: Stage; reason: string };
+  /** A revert to an `approveRevert` stage, waiting for the human: approving it makes the jump. */
+  pendingRevert?: { target: string; reason: string };
+  /** HEAD when the run paused, so a resume can tell what the human changed meanwhile. */
+  head?: string;
 }
 
 export interface RunState {
+  /** The shape of this file. A run saved in another shape is refused rather than misread. */
+  version: 2;
   id: string;
   slug: string;
   repo: string;
@@ -132,44 +150,52 @@ export interface RunState {
   /** Commit the run forked from. `git diff baseSha` is the whole feature. */
   baseSha: string;
   brief: string;
-  /** superpipe's commit when the run started, so `resume` can warn that the driver has moved under it. */
-  superpipe?: string;
-  /** False until setup has succeeded. Unset on runs started before the driver ran setup. */
-  setupDone?: boolean;
-  current: Stage;
+  /** The driver code's commit when the run started. The prompts and config are frozen, but the driver isn't. */
+  driverCommit?: string;
+  /** False until setup has succeeded. */
+  setupDone: boolean;
+  /** The stage id the run is at. */
+  current: string;
   status: 'running' | 'paused' | 'done';
   pause?: Pause;
   /** Failed attempts at the current stage since it was entered. */
   attempts: number;
   /** Reviewer-requested revision rounds at the current stage. Counted separately from failures. */
-  reviewRounds?: number;
-  /** Where a reset within the current stage goes. Unset means the stage's start; otherwise the latest committed draft: the author's last commit, a restored or kept draft. */
-  retryBase?: string;
-  /** The current stage was entered after a revert, or on the way back through; `runStage` restores its last draft once. */
-  restorePending?: boolean;
-  /** The draft `restoreDraft` last committed, and the ref it came from: a checkpoint or a saved draft. Agents are told about it only while `retryBase` is still `commit`. */
-  restored?: { checkpoint: string; commit: string; skipped: string[] };
-  /** Why the run went back. Shown at every stage from `target` on, until `from` advances again. */
-  revisit?: { target: Stage; from: Stage; reasons: string[] };
-  /** Deny rules the driver added to the worktree's `.claude/settings.local.json` for the agents now running. `resume` removes any a crash left. */
-  claudeDeny?: { added: string[]; created: boolean };
-  /** Stage runs since the run started or was last resumed. */
+  reviewRounds: number;
+  /** Stage runs since the run started or was last resumed, against `limits.maxTransitions`. */
   transitions: number;
-  seq: number;
-  /** HEAD when each stage was (last) entered going forward. Reverts reset to these. */
-  stageStart: Partial<Record<Stage, string>>;
+  /** The author's commit while its reviewers run: anything they change is reset to it. */
+  authorCommit?: string;
+  /** An author turn has started and its work isn't committed yet. A resume commits it first. */
+  turnOpen?: boolean;
+  /** Why the run went back. Shown at every stage from `target` on, until `from` advances again. */
+  revisit?: { target: string; from: string; reasons: string[] };
+  /** HEAD when each stage was last entered. Each visit's work is squashed onto it. */
+  stageStart: Record<string, string>;
   /** Delivered to the next agent launched for the current stage, then cleared on advance. */
   feedback: string[];
   /** Human notes from resume --note. Shown to every agent for the rest of the run. */
   notes: string[];
   history: HistoryEntry[];
   activeTerminals: string[];
+  /**
+   * The watch stage's watch: when it began or the run was last resumed; the visit in progress, with the head whose failed
+   * CI it answers, if any; the head whose CI the last such visit answered, so CI still failing there pauses instead of
+   * looping; the comments and reviews (by node id) already given to a visit; until GitHub shows the push that follows
+   * a rebase onto the moved base, the PR's head before it, the one head that push may replace; and, while that rebase
+   * is stopped on conflicts, the tip it's onto, the base it's from, and the files the stop left conflicted.
+   */
+  watch?: { since: string; visiting?: { ci?: string }; visited?: string; seen?: string[]; rebasedFrom?: string; rebasing?: { onto: string; from: string; files: string[] } };
+  /** The deny rules the driver added to the worktree's Claude Code settings, and whether it created the file, so it takes back only its own. */
+  claudeDeny?: { added: string[]; created: boolean };
 }
 
-export type Outcome =
-  | { kind: 'advance'; summary: string }
-  | { kind: 'retry'; reason: string }
-  /** Reviewers want changes to the author's work: keep it and have the author revise it. */
-  | { kind: 'revise'; reason: string }
-  | { kind: 'revert'; target: Stage; reason: string }
-  | { kind: 'escalate'; reason: string };
+export interface Verdict {
+  stage: string;
+  verdict: 'advance' | 'revert' | 'blocked';
+  target?: string;
+  summary: string;
+  reason: string;
+  /** The commit subject for an author's work. Untrusted: the driver checks its shape and falls back to the summary. */
+  subject?: string;
+}

@@ -2,7 +2,7 @@
 
 The feature has passed review. Prepare it to merge. Don't change any code.
 
-1. **Write `.pipeline/run/pr.md`.** Its first line is `# <PR title>`, short and imperative. If context.md says this repo's PRs carry a title only, skip this step: the driver titles the PR with the implement commit's subject.
+1. **Write `.pipeline/run/pr.md`.** Its first line is `# <PR title>`, short and imperative. If context.md says this repo's PRs carry a title only, skip this step: the driver titles the PR with the feature's own commit subject.
    - Match the repo's own title convention. Read recent PR titles (`gh pr list --state merged --limit 20`), or the base branch's recent commit subjects if that fails. If they're conventional commits, so is yours, with the scope the repo uses for the code this changes: `feat(reports): …`.
    - After the title, add what changed and why, in a few sentences, for a reviewer who hasn't seen the spec.
    - List the acceptance criteria as a checklist. Tick a criterion only if a test proves it, and name the test.

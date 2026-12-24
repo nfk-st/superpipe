@@ -1,2 +1,3 @@
 node_modules/
-/private/
+# No trailing slash, so it matches the notes clone or a symlink to one. `/private/` matches only a real directory.
+/private

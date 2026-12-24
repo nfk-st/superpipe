@@ -1,6 +1,6 @@
 # Stage: implement (author)
 
-Make the tests pass by implementing the spec correctly. The tests are fixed. You can't modify them or the spec, apart from any file the Spec format section of context.md tells you to write; the driver discards your whole attempt if you do.
+Make the tests pass by implementing the spec correctly. The tests are fixed. You can't modify them or the spec, apart from any file the Spec format section of context.md tells you to write; the driver undoes any change to them, and it costs you an attempt.
 
 ## Approach
 
