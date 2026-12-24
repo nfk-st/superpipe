@@ -63,6 +63,9 @@ if (c1 === 'workspaces' && c2 === 'create') {
   D.ws.ws1 = { dir, branch: flag('branch') }; out({ workspace: { id: 'ws1' }, alreadyExists: false }, true);
 }
 if (c1 === 'workspaces' && c2 === 'get') out({ id: a[2], branch: D.ws[a[2]].branch, worktreePath: D.ws[a[2]].dir });
+// FAKE_CHAT: the account's chat setting is on, so Paradev opens the agent as a chat.
+if (c1 === 'agents' && c2 === 'create' && process.env.FAKE_CHAT) out({ kind: 'chat', sessionId: 'chat-1', label: flag('agent') });
+if (c1 === 'sessions' && c2 === 'close') { fs.writeFileSync(path.join(ROOT, `closed-session-${flag('session')}`), ''); out(''); }
 if (c1 === 'agents' && c2 === 'create') {
   const dir = D.ws[flag('workspace')].dir; const prompt = flag('prompt');
   const vrel = prompt.match(/verdict file is (\S+)\./)[1];

@@ -75,11 +75,20 @@ export async function workspaceField(id: string, field: string): Promise<string>
   return v;
 }
 
+/** Paradev opened the agent as a chat, which has no terminal to read or nudge. Every retry would open another. */
+export class ChatSessionError extends Error {}
+
 export async function agentsCreate(o: AgentSpec & { workspaceId: string; prompt: string }) {
   const args = ['agents', 'create', '--local', '--workspace', o.workspaceId, '--agent', o.agent, '--prompt', o.prompt];
   if (o.model) args.push('--model', o.model);
   if (o.effort) args.push('--effort', o.effort);
-  return json<{ kind: 'terminal' | 'chat'; sessionId: string; label: string }>(args);
+  const r = await json<{ kind: 'terminal' | 'chat'; sessionId: string; label: string }>(args);
+  if (r.kind !== 'chat') return r;
+  // From Paradev 2.0.17, `agents create` opens a chat when the account's chat setting is on, and no flag overrides it.
+  const closed = await plain(['sessions', 'close', '--local', '--workspace', o.workspaceId, '--session', r.sessionId]).then(() => true, () => false);
+  throw new ChatSessionError(`Paradev opened ${o.agent} as a chat, which superpipe can't supervise. `
+    + (closed ? '' : `Closing that chat failed, so it may still be working: close session ${r.sessionId} in Paradev. `)
+    + 'Turn off chat in Paradev\'s Settings → Behavior, then resume.');
 }
 
 export type AgentState = 'starting' | 'working' | 'blocked' | 'idle';

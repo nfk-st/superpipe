@@ -379,7 +379,7 @@ async function runAgent(st: RunState, cfg: Config, stage: StageConfig, role: Rol
   try {
     terminalId = (await sup.agentsCreate({ ...spec, workspaceId: st.workspaceId, prompt })).sessionId;
   } catch (e) {
-    return { kind: 'fail', reason: `Failed to launch ${label}: ${(e as Error).message}` };
+    return { kind: 'fail', fatal: e instanceof sup.ChatSessionError, reason: `Failed to launch ${label}: ${(e as Error).message}` };
   }
   st.activeTerminals.push(terminalId);
   await save(st);

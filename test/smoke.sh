@@ -849,6 +849,13 @@ CAF=$FAKE_ROOT/caffeinate.log
 expect 'agent launches held the Mac awake, and every hold ended, released or with the driver' test "$(grep -c '^start' $CAF)" -gt 0 -a "$(grep -c '^start' $CAF)" = "$(grep -cE '^(stop|gone)' $CAF)"
 expect 'the driver released them itself, not only by exiting' grep -q '^stop' $CAF
 expect 'and nothing else' lacks grep -q 'launched' $T/verdicts.log
+if [ -z "${FAKE_MODE:-}" ]; then # a second run, whose agents Paradev opens as chats
+  FAKE_CHAT=1 pipeline start --slug chat --brief $T/brief.md --repo $REPO > $T/chat.log 2>&1
+  RC=$PIPELINE_HOME/runs/$(ls $PIPELINE_HOME/runs | grep -vx "$ID")
+  expect 'a run whose agent Paradev opens as a chat pauses at once, saying how to fix it' jq -e '.status == "paused" and (.pause.message | contains("Turn off chat in Paradev'"'"'s Settings → Behavior"))' $RC/state.json
+  expect 'without retrying' jq -e '[.history[] | select(.event == "retry")] == []' $RC/state.json
+  expect 'and closes the chat, so it does no work unwatched' test -e $FAKE_ROOT/closed-session-chat-1
+fi
 
 echo "$fails failed"
 [ "$fails" = 0 ]
