@@ -201,7 +201,7 @@ expect 'and so is a path the profile has no name for' refused 'uses {paths.tset}
 #   later the human has answered, and it writes the brief every later stage gets. interactive-silent's human never
 #   answers.
 # FAKE_FATAL=<phrase>, with faults: the operator's fatalPhrases has it, and the quota death prints it in capitals
-#   instead of Z.ai's words.
+#   instead of Z.ai's words. FAKE_QUOTA=claude, with faults: it prints Claude Code's per-model limit instead.
 # Every mode but those that stop earlier has the human edit the spec at the approval pause.
 # FAKE_NO_WAIT (set by default) hides `agents wait`, so the driver polls; FAKE_NO_WAIT= gives it the wait strategy.
 # Every mode sends the run back from review to tests, which must keep implement's work in the tree. Spec's reviewer

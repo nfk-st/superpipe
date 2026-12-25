@@ -8,6 +8,7 @@ CONFIGS=(
   'hookless FAKE_NO_WAIT= FAKE_HOOKLESS=1 PIPELINE_STATE_GRACE_MS=500'
   'faults FAKE_MODE=faults'
   'fatal FAKE_MODE=faults FAKE_FATAL=custom-quota-wall'
+  'claudelimit FAKE_MODE=faults FAKE_QUOTA=claude'
   'flaky FAKE_MODE=flaky'
   'greentests FAKE_MODE=greentests'
   'specrevise FAKE_MODE=specrevise'

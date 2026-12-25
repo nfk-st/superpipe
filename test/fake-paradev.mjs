@@ -220,7 +220,7 @@ if (c1 === 'agents' && c2 === 'create') {
   // A repo's own output, full of billing, 401 and quota words, which must not read as a quota or account failure.
   const idle = M === 'noverdict' && key === 'spec-author-0';
   fs.writeFileSync(termFile(id), JSON.stringify({ id, exited: quota, code: quota ? 1 : 0,
-    text: quota ? `> pipeline · glm-5.3\nError: ${process.env.FAKE_FATAL?.toUpperCase() ?? 'Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-10-23'}`
+    text: quota ? `> pipeline · glm-5.3\nError: ${process.env.FAKE_FATAL?.toUpperCase() ?? (process.env.FAKE_QUOTA === 'claude' ? "You've hit your Fable limit · resets 3pm (Australia/Sydney)" : 'Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-10-23')}`
       : idle ? 'M src/billing/invoice.ts\n✓ returns 401 Unauthorized without a token\n✓ rate_limit_exceeded after 5 tries\n✓ quota.ts usage limit for metered plans\n✓ Your sign-in has expired. Sign in again to continue.'
       : `${key} done` }));
   out({ kind: 'terminal', sessionId: id, label: key });

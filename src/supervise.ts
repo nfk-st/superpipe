@@ -56,8 +56,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Whole phrases only, because the repos' own output is full of billing, 401, quota and rate-limit words.
  */
 const FATAL_PHRASES = [
-  // Claude Code 2.1.328's binary
-  'usage limit reached', "you're out of extra usage", 'please run /login',
+  // Claude Code 2.1.328's binary. 2.1.358's "you've hit your" ends in limit, usage limit, session limit or monthly spend
+  // limit, and a per-model one reads "You've hit your Fable limit · resets …".
+  'usage limit reached', "you're out of extra usage", 'please run /login', "you've hit your",
   'fix external api key', 'fix external auth token',
   // Codex 0.167.2's binary
   'hit your usage limit', 'check your plan and billing details', 'your access token could not be refreshed', 'run codex login again',
