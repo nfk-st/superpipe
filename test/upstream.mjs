@@ -11,6 +11,7 @@ const USED = {
   'projects create': ['local', 'name', 'import'],
   'workspaces create': ['local', 'project', 'name', 'branch', 'base-branch', 'skip-branch-prefix'],
   'workspaces get': [],
+  'agents list': ['local'],
   'agents create': ['local', 'workspace', 'agent', 'prompt', 'model', 'effort'],
   'agents wait': ['local', 'workspace', 'terminal', 'until', 'timeout'],
   'agents explain': ['local', 'workspace', 'terminal'],

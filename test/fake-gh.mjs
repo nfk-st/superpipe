@@ -3,6 +3,11 @@
 import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process';
 const T = process.env.FAKE_GH; const M = process.env.FAKE_MODE; const a = process.argv.slice(2);
 const say = (s) => { process.stdout.write(s + '\n'); process.exit(0); };
+// start's check, before the calls the run's asserts count. FAKE_GH_LOGGED_OUT: as gh says with no login.
+if (a[0] === 'repo' && a[1] === 'view') {
+  if (process.env.FAKE_GH_LOGGED_OUT) { process.stderr.write('You are not logged into any GitHub hosts. To log in, run: gh auth login\n'); process.exit(4); }
+  say(JSON.stringify({ url: 'https://example.test/widget' }));
+}
 fs.appendFileSync(path.join(T, 'gh-calls'), `${a[0]} ${a[1]}\n`);
 const open = path.join(T, 'pr-open'); const url = 'https://example.test/pr/1';
 if (a[0] === 'pr' && a[1] === 'list') say(fs.existsSync(open) ? url : '');

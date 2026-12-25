@@ -43,6 +43,11 @@ export async function projectsList(): Promise<Array<{ id: string; name: string; 
   return json(['projects', 'list', '--local']);
 }
 
+/** The agents this machine's Paradev can launch: a preset's row, or a custom one by its UUID. `args` may hold secrets. */
+export async function agentsList(): Promise<Array<{ id: string; presetId: string; label: string; command: string; args?: string[] }>> {
+  return json(['agents', 'list', '--local']);
+}
+
 /** Adds a local repo to Paradev as a new project, without cloning it. */
 export async function projectsCreate(o: { name: string; path: string }): Promise<string> {
   // { projectId, repoPath, created } from paradev 2.0.11 (18 Dec), though `projects list` calls the same id `id`.

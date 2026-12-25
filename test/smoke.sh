@@ -26,6 +26,10 @@ trap 'echo stop >> "$FAKE_ROOT/caffeinate.log"; exit 0' TERM
 while kill -0 "$3" 2>/dev/null; do sleep 1 & wait $!; done
 echo gone >> "$FAKE_ROOT/caffeinate.log"
 SH
+# Claude Code, which start only looks for. Then a program that is only Paradev's wrapper, which looks past itself.
+printf '#!/bin/sh\nexit 0\n' > $T/bin/claude
+printf '#!/bin/bash\n# Superset agent-wrapper v5\nexit 127\n' > $T/bin/wrapped-cli
+chmod +x $T/bin/claude $T/bin/wrapped-cli
 # Codex's own model catalog, as `codex debug models` prints it. With no catalog file it fails, as Codex logged out does.
 cat > $T/bin/codex <<'SH'
 #!/bin/sh
@@ -303,6 +307,14 @@ expect "or an effort that model doesn't take, read from the ids' suffixes" refus
 expect 'or any effort on a model listed without one' refused 'It takes: none.' using run-agy-noeffort start --slug demo --brief $T/brief.md --repo $REPO
 expect "and where agy can't list its models, as when logged out, rather than only warning" refused 'Run `agy login`, then start again.' agy_logged_out start --slug demo --brief $T/brief.md --repo $REPO
 expect 'a malformed --branch is refused' refused "isn't a valid git branch name" pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch 'feat/..demo'
+agent_missing() { FAKE_AGENT_MISSING=codex pipeline "$@"; }
+expect "a lineup agent whose program is only Paradev's wrapper is refused" refused "The lineup uses codex, whose program \`wrapped-cli\` isn't on your PATH" agent_missing start --slug demo --brief $T/brief.md --repo $REPO
+cp -R $T/run $T/run-noagent && jq '(.stages[] | select(.id == "review")).reviewers += [{ "agent": "nope" }]' $T/run/templates/smoke.json > $T/run-noagent/templates/smoke.json
+expect "and so is one Paradev doesn't have" refused "The lineup uses agent \"nope\", which Paradev doesn't have." using run-noagent start --slug demo --brief $T/brief.md --repo $REPO
+if [ "${FAKE_MODE:-}" = ship ]; then
+  gh_logged_out() { FAKE_GH_LOGGED_OUT=1 pipeline "$@"; }
+  expect 'a template that opens a PR is refused where gh is logged out' refused "\`gh repo view\` failed in $REPO: You are not logged into any GitHub hosts." gh_logged_out start --slug demo --brief $T/brief.md --repo $REPO
+fi
 if [ "${FAKE_MODE:-}" != ship ]; then # ship's origin doesn't exist until its first push has failed
   git init -q --bare -b main $T/origin.git && git push -q origin main
   git commit -q --allow-empty -m unpushed

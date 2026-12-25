@@ -15,6 +15,10 @@ You need:
 - **Claude Code.** The default template uses nothing else.
 - **Any other agent your own lineup uses,** such as Codex, and the `openspec` CLI for a repo on the openspec preset.
 
+`start` checks these before it changes anything:
+- **Each agent in your lineup** has to be in `paradev agents list --local`, and its program on your PATH. Paradev's own wrappers in `~/.paradev/bin` don't count, since they only look for the real program. A missing one would otherwise stall each attempt in a shell that says "command not found".
+- **A template that opens or watches a PR** needs `gh repo view` to work in the repo: `gh` installed, signed in, and able to see it.
+
 ```bash
 git clone git@github.com:nfk-st/superpipe.git
 cd superpipe

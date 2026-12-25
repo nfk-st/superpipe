@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, delimiter, join, resolve } from 'node:path';
 import { parseArgs, promisify, stripVTControlCharacters } from 'node:util';
 import * as g from './git.ts';
 import * as sup from './paradev.ts';
@@ -70,8 +70,63 @@ const TRUST = {
   },
 };
 
+const lineup = (cfg: Config) => new Set(cfg.stages.flatMap((s) => [s.author, ...(s.reviewers ?? [])]).flatMap((a) => (a ? [a.agent] : [])));
+
+/** The program a command line runs. A custom agent's may wrap it: `exec env VAR=… program …`. */
+function programOf(command: string, args: string[] = []) {
+  const words = [...command.trim().split(/\s+/), ...args];
+  let i = words[0] === 'exec' ? 1 : 0;
+  // shortcut: an env flag that takes a value (`-u NAME`) is read as the program; parse env's flags if a lineup uses one.
+  if (words[i] === 'env') for (i++; i < words.length && (/^\w+=/.test(words[i]) || words[i].startsWith('-')); i++);
+  return words[i];
+}
+
+/** Paradev's own agent wrappers search PATH for the real program, skipping each other by this second line (agent-wrapper v5). */
+function installed(program: string) {
+  const runnable = (f: string) => {
+    try {
+      accessSync(f, constants.X_OK);
+      return statSync(f).isFile() && !readFileSync(f, 'latin1').slice(0, 512).split('\n')[1]?.startsWith('# Superset agent-wrapper');
+    } catch { return false; }
+  };
+  if (program.includes('/')) return runnable(program);
+  // shortcut: this is the PATH superpipe was started with. Paradev's terminals use your login shell's, which is the same unless you start superpipe from elsewhere.
+  return (process.env.PATH ?? '').split(delimiter).some((d) => d && runnable(join(d, program)));
+}
+
+/**
+ * Paradev types an agent's command into a shell. A missing program only prints "command not found" to a shell that
+ * stays open, so each attempt stalls twice before failing: 178s at a 60s stall (measured 25 Dec), so about 25 minutes
+ * at the default stall and attempts. Listing the agents also finds a Paradev that isn't running, before the base moves.
+ */
+async function checkAgentsInstalled(cfg: Config) {
+  const rows = await sup.agentsList().catch((e: Error) => {
+    throw new Error(`Couldn't list Paradev's agents. Is the Paradev app open? ${e.message}`);
+  });
+  for (const agent of lineup(cfg)) {
+    const row = rows.find((r) => r.id === agent || r.presetId === agent);
+    if (!row) throw new Error(`The lineup uses agent "${agent}", which Paradev doesn't have. \`paradev agents list --local\` lists each one's presetId and id.`);
+    const program = programOf(row.command, row.args);
+    if (program && !installed(program)) {
+      throw new Error(`The lineup uses ${row.label}, whose program \`${program}\` isn't on your PATH, so its stages would stall in a shell that says "command not found". Install it, or fix ${row.label}'s command in Paradev, then start again.`);
+    }
+  }
+}
+
+/** Ship opens the PR with gh and the steward reads it with gh, both hours after start. `repo view` proves gh is installed, logged in and can see the repo. */
+async function checkGh(repo: string, cfg: Config) {
+  if (!cfg.stages.some((s) => (s.pr && cfg.ship?.push !== false) || s.watch === 'pr')) return;
+  try {
+    await promisify(execFile)('gh', ['repo', 'view', '--json', 'url'], { cwd: repo, timeout: 30_000 });
+  } catch (e) {
+    const err = e as { code?: string; killed?: boolean; stderr?: string; message: string };
+    const why = err.code === 'ENOENT' ? 'gh isn\'t on your PATH' : err.killed ? 'no answer in 30s' : (err.stderr || err.message).trim().split('\n').slice(0, 2).join(' ');
+    throw new Error(`The template opens a PR with gh, and \`gh repo view\` failed in ${repo}: ${why}. Install gh and run \`gh auth login\` as an account that can see this repo, then start again.`);
+  }
+}
+
 async function checkAgentTrust(repo: string, cfg: Config) {
-  const agents = new Set(cfg.stages.flatMap((s) => [s.author, ...(s.reviewers ?? [])]).map((a) => a?.agent));
+  const agents = lineup(cfg);
   const real = await realpath(repo);
   for (const [agent, t] of Object.entries(TRUST)) {
     if (!agents.has(agent)) continue;
@@ -233,6 +288,8 @@ async function start(o: { slug?: string; brief?: string; repo?: string; branch?:
   const baseBranch = cfg.ship?.baseBranch ?? (await g.defaultBranch(repo));
   const branch = o.branch ?? o.slug;
   await g.git(repo, ['check-ref-format', '--branch', branch]).catch(() => { throw new Error(`--branch ${branch} isn't a valid git branch name`); });
+  await checkAgentsInstalled(cfg);
+  await checkGh(repo, cfg);
   await checkAgentTrust(repo, cfg);
   await checkModels(cfg);
   const forkFrom = await fetchBase(repo, baseBranch);
