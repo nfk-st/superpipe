@@ -362,6 +362,10 @@ FAKE_MODE=steward-comments bash test/smoke.sh   # one mode; smoke.sh's header sa
 
 The smoke runs superpipe through a symlink to `bin/superpipe`, as `npm link` installs it.
 
+**Upstream:** a daily GitHub Action runs `test/upstream.mjs` against the newest Paradev CLI and Claude Code. It checks that every paradev command and flag superpipe passes still exists, that Claude Code still has the tools the deny rules name, and that the trust keys `start` reads are unchanged. A failure opens or updates one issue labelled `upstream`. The file's header shows how to run it against your own versions.
+- It sees the newest releases, not the versions on your Mac. Codex's models need a login, so `start` checks those.
+- GitHub turns off a public repo's scheduled workflows after 60 days without activity ([GitHub's docs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), read 24 Dec 2026). `gh workflow enable upstream.yml` turns it back on.
+
 **For changes to superpipe itself,** `git config core.hooksPath .githooks` runs the typecheck and `test/cites.mjs` before each commit. The cite check lists every `file.ts:N` cite in `README.md` that the commit's changes moved, with its new line number. Run `node test/cites.mjs` before staging to see the same list, and `bash test/cites.test.sh` to test the check itself.
 
 If the checkout has a gitignored `private/terms` file, one extended regex per line, the hooks also refuse a commit whose diff, message, author or committer matches one of them.

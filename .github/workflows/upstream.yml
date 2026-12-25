@@ -1,0 +1,48 @@
+name: upstream
+# Daily: do the newest Paradev CLI and Claude Code still have what superpipe calls? A failure opens or updates one issue.
+on:
+  schedule:
+    - cron: '0 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Newest Paradev CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download cli-latest --repo ParadevAI/Paradev --pattern superset-linux-x64.tar.gz --dir "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/paradev"
+          tar -xzf "$RUNNER_TEMP/superset-linux-x64.tar.gz" -C "$RUNNER_TEMP/paradev"
+          "$RUNNER_TEMP/paradev/bin/superset" schema > "$RUNNER_TEMP/schema.json"
+      - name: Newest Claude Code
+        run: |
+          v=$(npm view @anthropic-ai/claude-code version)
+          curl -fsSL "$(npm view "@anthropic-ai/claude-code-linux-x64@$v" dist.tarball)" | tar -xz -C "$RUNNER_TEMP"
+          echo "CLAUDE_VERSION=$v" >> "$GITHUB_ENV"
+          echo "CLAUDE_BIN=$(find "$RUNNER_TEMP/package" -type f -size +50M | head -1)" >> "$GITHUB_ENV"
+      - name: Check
+        run: PARADEV_SCHEMA="$RUNNER_TEMP/schema.json" UPSTREAM_REPORT="$RUNNER_TEMP/report.md" node test/upstream.mjs
+      - name: Open or update the issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body="$RUNNER_TEMP/report.md"
+          [ -s "$body" ] || echo "The check couldn't run: a download or the schema step failed." > "$body"
+          printf '\n[The run](%s)\n' "$RUN_URL" >> "$body"
+          gh label create upstream --force --description "A tool superpipe drives changed under it" --color D93F0B
+          n=$(gh issue list --label upstream --state open --json number --jq '.[0].number // empty')
+          if [ -n "$n" ]; then gh issue comment "$n" --body-file "$body"
+          else gh issue create --title "Upstream check failed" --label upstream --body-file "$body"; fi
