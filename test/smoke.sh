@@ -422,6 +422,7 @@ pipeline status $ID > $T/status.log
 expect 'status marks the paused stage, after spec, done, and before tests, to come' test "$(grep -B1 -A1 -x '  ⏸ approve-spec' $T/status.log)" = $'  ✓ spec\n  ⏸ approve-spec\n  · tests'
 expect 'resume without --approve is refused' refused 'Pass --approve' pipeline resume $ID
 expect 'a --goto to a stage the template lacks is refused' refused "--goto must be one of $(jq -r '[.stages[].id] | join(", ")' $T/run/templates/smoke.json)" pipeline resume $ID --goto nowhere
+expect "resume refuses a lineup agent whose program has gone since start" refused "The lineup uses codex, whose program \`wrapped-cli\` isn't on your PATH" agent_missing resume $ID --approve
 expect 'leaving the run paused for approval' paused_at approve-spec
 jq '.driverCommit = "0000000000000000000000000000000000000000"' $R/state.json > $T/state.json && mv $T/state.json $R/state.json
 # The run's prompts are frozen, so this marker must reach every later launch, where the shipped copy would lack it.

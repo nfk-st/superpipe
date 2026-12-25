@@ -19,6 +19,8 @@ You need:
 - **Each agent in your lineup** has to be in `paradev agents list --local`, and its program on your PATH. Paradev's own wrappers in `~/.paradev/bin` don't count, since they only look for the real program. A missing one would otherwise stall each attempt in a shell that says "command not found".
 - **A template that opens or watches a PR** needs `gh repo view` to work in the repo: `gh` installed, signed in, and able to see it.
 
+`resume` checks both again, since a run can wait long enough for either to change.
+
 ```bash
 git clone git@github.com:nfk-st/superpipe.git
 cd superpipe

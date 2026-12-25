@@ -108,7 +108,7 @@ async function checkAgentsInstalled(cfg: Config) {
     if (!row) throw new Error(`The lineup uses agent "${agent}", which Paradev doesn't have. \`paradev agents list --local\` lists each one's presetId and id.`);
     const program = programOf(row.command, row.args);
     if (program && !installed(program)) {
-      throw new Error(`The lineup uses ${row.label}, whose program \`${program}\` isn't on your PATH, so its stages would stall in a shell that says "command not found". Install it, or fix ${row.label}'s command in Paradev, then start again.`);
+      throw new Error(`The lineup uses ${row.label}, whose program \`${program}\` isn't on your PATH, so its stages would stall in a shell that says "command not found". Install it, or fix ${row.label}'s command in Paradev, then try again.`);
     }
   }
 }
@@ -121,7 +121,7 @@ async function checkGh(repo: string, cfg: Config) {
   } catch (e) {
     const err = e as { code?: string; killed?: boolean; stderr?: string; message: string };
     const why = err.code === 'ENOENT' ? 'gh isn\'t on your PATH' : err.killed ? 'no answer in 30s' : (err.stderr || err.message).trim().split('\n').slice(0, 2).join(' ');
-    throw new Error(`The template opens a PR with gh, and \`gh repo view\` failed in ${repo}: ${why}. Install gh and run \`gh auth login\` as an account that can see this repo, then start again.`);
+    throw new Error(`The template opens a PR with gh, and \`gh repo view\` failed in ${repo}: ${why}. Install gh and run \`gh auth login\` as an account that can see this repo, then try again.`);
   }
 }
 
@@ -327,6 +327,9 @@ async function resume(id: string, o: { approve?: boolean; note?: string; goto?: 
   await claimRun(id);
   // No stage runs before setup succeeds, so a config fixed after a failed setup still applies.
   const cfg = st.setupDone ? await frozenConfig(id) : await resolveConfig(st.repo);
+  // A run can wait days for a human, long enough for an agent's program or gh's login to go.
+  await checkAgentsInstalled(cfg);
+  await checkGh(st.repo, cfg);
   const now = await driverCommit();
   if (!st.setupDone) {
     const missing = missingPrompts(cfg);
