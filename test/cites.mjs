@@ -10,8 +10,8 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer
 const show = (rev, path) => { try { return git('show', `${rev}:${path}`); } catch { return null; } };
 const current = (path) => { try { return staged ? show('', path) : readFileSync(path, 'utf8'); } catch { return null; } };
 
-// PLAN.md is a finished plan: its cites record the code it was written against.
-const DOCS = ['HANDOFF.md', 'README.md'];
+// The notes in private/ (PLAN, HANDOFF) are dated records in a repo of their own: their cites record the code as it was.
+const DOCS = ['README.md'];
 const files = new Map(git('ls-files', 'src', 'test').split('\n').filter(Boolean).map((p) => [basename(p), p]));
 // A bare name or a src/ or test/ path. A longer path, like a target repo's helpers/git.ts, is someone else's file.
 const CITE = /(?<![\w/.-])(?:src\/|test\/)?([\w.-]+\.(?:ts|mjs|sh)):(\d+)(?:-(\d+))?/g;
