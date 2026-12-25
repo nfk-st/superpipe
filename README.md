@@ -316,9 +316,9 @@ paradev workspaces archive <ws-id> --local     # the Workspace line `start` prin
 git -C <repo> branch -D <branch>               # -D: a rebase or squash merge leaves the branch's own commits off main
 ```
 
-- The archive deletes the worktree folder with any uncommitted changes in it, and keeps the branch (`paradev workspaces archive --help`, CLI 2.0.11).
-- Paradev gives the worktree's removal 120 seconds ([workspace-cleanup.ts](https://github.com/ParadevAI/Paradev/blob/030cc7a1449c01952ced91cc685036e1a4fbfd4c/packages/host-service/src/trpc/router/workspace-cleanup/workspace-cleanup.ts), read 24 Dec 2026), and a worktree with a full pnpm install can take longer. If the archive fails with "Failed to verify worktree removal", run it again: it carries on from where it stopped.
-- The branch delete is refused until the archive has removed the worktree.
+- The archive hides the workspace at once, but the host deletes its worktree folder only after its retention setting, 1 day by default. It saves uncommitted changes to `refs/paradev/archived/<ws-id>` first, and keeps the branch (`paradev workspaces archive --help`, CLI 2.0.23).
+- The branch delete is refused until the worktree is gone, so run it once the host has deleted the workspace. To remove it now instead, run `paradev workspaces delete <ws-id> --local` in place of the archive: that loses uncommitted changes and can't be undone.
+- Paradev gives a worktree's removal 120 seconds ([workspace-cleanup.ts](https://github.com/ParadevAI/Paradev/blob/desktop-v2.0.23/packages/host-service/src/trpc/router/workspace-cleanup/workspace-cleanup.ts), read 25 Dec 2026), and a worktree with a full pnpm install can take longer. If a delete fails with "Failed to verify worktree removal", run it again: the workspace stays put and can be retried.
 
 ## Supervision
 
