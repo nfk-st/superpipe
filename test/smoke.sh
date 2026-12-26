@@ -570,7 +570,8 @@ case "${FAKE_MODE:-}" in
     expect 'and how to see what landed' section_has 'steward-author-0 #2' 'Address this first' "git log -p $B2..$B3"
     expect 'with only that file writable' section_has 'steward-author-0 #2' 'Paths' 'You may modify only the files with conflicts: `CHANGELOG.md`'
     expect "and not the stage's own paths" lacks section_has 'steward-author-0 #2' 'Paths' 'Never modify'
-    expect "the turn's edit outside it was undone, costing an attempt" section_has 'steward-author-0 #3' 'Address this first' 'Your edits to `src/add.sh` were undone'
+    expect "the turn's edit outside it was undone, costing an attempt" section_has 'steward-author-0 #3' 'Address this first' 'Your edits to `src/add.sh`, `venv/'
+    expect 'as were the thousands of files it made' section_has 'steward-author-0 #3' 'Address this first' '.py` and 3991 more were undone'
     expect 'on the next turn' visit_has 'steward-author-0 #3' 'Attempt: 2 of 3'
     expect 'which still had the stop to resolve' section_has 'steward-author-0 #3' 'Address this first' 'conflicts in `CHANGELOG.md`'
     expect 'a turn that left the markers, and staged them, cost another' section_has 'steward-author-0 #4' 'Address this first' 'Conflict markers remain in `CHANGELOG.md`'
@@ -788,7 +789,8 @@ case "${FAKE_MODE:-}" in
     expect 'through to the fifth visit' grep -q 'revision 5' $WT/docs/specs/demo.md
     expect "and the author was told the round's reason" section_has 'spec-author-0 #2' 'Address this first' 'Round 1: AC-1 contradicts section 3.'
     expect "a retry mid-revision still carried the round's reason" section_has 'spec-author-0 #3' 'Address this first' 'Round 1: AC-1 contradicts section 3.'
-    expect 'alongside why it was retried' section_has 'spec-author-0 #3' 'Address this first' 'Your edits to `src/stray.sh` were undone'
+    expect 'alongside why it was retried' section_has 'spec-author-0 #3' 'Address this first' 'Your edits to `src/stray.sh`, `venv/'
+    expect 'naming only the first ten of the thousands of files undone' section_has 'spec-author-0 #3' 'Address this first' '.py` and 3991 more were undone'
     expect "the driver left the person's unreadable settings alone" grep -q "settings.local.json isn't valid JSON" $R/log.jsonl ;;
   badrevert)
     expect "implement's forward revert got a nudge offering only earlier stages with an author" grep -qF 'must be one of spec, tests for a revert' $R/log.jsonl

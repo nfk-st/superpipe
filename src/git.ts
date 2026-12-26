@@ -3,13 +3,16 @@ import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join, resolve as resolvePath } from 'node:path';
 
-export function git(dir: string, args: string[], env?: Record<string, string>): Promise<string> {
+/** `input` goes to its stdin. A list of files belongs there: thousands of names are more than a command line can hold. */
+export function git(dir: string, args: string[], env?: Record<string, string>, input = ''): Promise<string> {
   return new Promise((resolve, reject) => {
     // Fetch and commit start a detached auto-maintenance, whose repack deletes loose objects a rebase may be writing.
-    execFile('git', ['-C', dir, '-c', 'maintenance.auto=false', ...args], { maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env } }, (err, stdout, stderr) => {
+    const child = execFile('git', ['-C', dir, '-c', 'maintenance.auto=false', ...args], { maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env } }, (err, stdout, stderr) => {
       if (err) reject(new Error(`git ${args.join(' ')}: ${String(stderr || err.message).trim()}`));
       else resolve(String(stdout));
     });
+    // git can exit before it has read everything. Its exit status says why.
+    child.stdin!.on('error', () => undefined).end(input);
   });
 }
 
@@ -52,7 +55,7 @@ export async function commitAll(dir: string, message: string): Promise<{ sha: st
 
 /** Makes `paths` match `source` in the index and worktree, deleting those it lacks. Literal: `[id].vue` isn't a glob. */
 export const restorePaths = (dir: string, source: string, paths: string[]) =>
-  git(dir, ['--literal-pathspecs', 'restore', `--source=${source}`, '--staged', '--worktree', '--', ...paths]);
+  git(dir, ['--literal-pathspecs', 'restore', `--source=${source}`, '--staged', '--worktree', '--pathspec-from-file=-', '--pathspec-file-nul'], {}, paths.join('\0'));
 
 /** The paths a stopped rebase left unmerged. */
 export const conflicted = async (dir: string) => (await git(dir, ['diff', '--name-only', '--diff-filter=U', '-z'])).split('\0').filter(Boolean);
@@ -108,17 +111,11 @@ export async function restoreStop(dir: string, before: Map<string, string>, keep
   const created = (await git(dir, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0');
   const paths = [...new Set([...staged, ...edited, ...created])].filter((p) => p && !keep.includes(p));
   if (!paths.length) return [];
-  await git(dir, ['update-index', '--force-remove', '--', ...paths]);
+  await git(dir, ['update-index', '--force-remove', '-z', '--stdin'], {}, paths.join('\0'));
   // Only merged entries: a path with unmerged stages is a conflicted one, which `keep` has.
   const back = paths.filter((p) => before.has(p));
-  if (back.length) {
-    const cacheinfo = back.flatMap((p) => {
-      const [mode, sha] = before.get(p)!.split(/\s/);
-      return ['--cacheinfo', `${mode},${sha},${p}`];
-    });
-    await git(dir, ['update-index', '--add', ...cacheinfo]);
-    await git(dir, ['checkout-index', '--force', '--', ...back]);
-  }
+  await git(dir, ['update-index', '-z', '--index-info'], {}, back.map((p) => `${before.get(p)}\0`).join(''));
+  await git(dir, ['checkout-index', '--force', '-z', '--stdin'], {}, back.join('\0'));
   for (const p of paths.filter((p) => !before.has(p))) await rm(join(dir, p), { force: true });
   return paths;
 }

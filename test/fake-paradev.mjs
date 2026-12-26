@@ -84,6 +84,8 @@ if (c1 === 'agents' && c2 === 'create') {
   const [, stage, role, n] = vrel.match(/verdict-([\w-]+)-(author|reviewer)(?:-(\d))?\.json/);
   const key = `${stage}-${role}-${n ?? 0}`; const cf = path.join(ROOT, 'count-' + key); const k = (fs.existsSync(cf) ? +fs.readFileSync(cf, 'utf8') : 0) + 1; fs.writeFileSync(cf, String(k));
   const w = (f, s) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s); };
+  // More file names than a command line can hold, as a Python .venv has: 2.4 MB, over the limit on macOS and Linux.
+  const venv = () => { const d = path.join(dir, 'venv', ...['a', 'b', 'c'].map((c) => c.repeat(195))); fs.mkdirSync(d, { recursive: true }); for (let i = 0; i < 4000; i++) fs.writeFileSync(path.join(d, `${i}.py`), ''); };
   // FAKE_MODE=ship: one well-formed commit subject and one the driver must reject, on every visit.
   const subject = process.env.FAKE_MODE === 'ship' ? { 'spec-author-0': 'docs: spec add.sh', 'tests-author-0': 'Added tests' }[key] : undefined;
   const verdict = (verdict, extra = {}) => w(vrel, JSON.stringify({ stage, verdict, summary: `${key} visit ${k}`, reason: extra.reason ?? 'ok', ...(subject ? { subject } : {}), ...extra }));
@@ -108,7 +110,7 @@ if (c1 === 'agents' && c2 === 'create') {
       const f = path.join(dir, doc);
       if (M?.startsWith('specrevise') && fs.existsSync(f)) fs.appendFileSync(f, `revision ${k}\n`);
       else w(doc, `# add\nAC-1 add.sh a b prints a+b (v${k})\n`);
-      if (M === 'specrevise' && k === 2) w('src/stray.sh', 'echo stray\n'); // outside spec's paths, mid-revision
+      if (M === 'specrevise' && k === 2) { w('src/stray.sh', 'echo stray\n'); venv(); } // outside spec's paths, mid-revision
       if (M === 'specrevise' && k === 1) fs.appendFileSync(claudeLocal, '}\n'); // the person's settings, half-saved when the driver takes its rules back
       verdict('advance');
     },
@@ -180,7 +182,7 @@ if (c1 === 'agents' && c2 === 'create') {
         const stop = ctx.match(/You may modify only the files with conflicts: `([^`]+)`/)?.[1];
         if (!stop) { fs.appendFileSync(path.join(dir, 'src/add.sh'), '# fixed for the new main\n'); w('src/notes.md', 'fixed for the new main\n'); return verdict('advance'); }
         if (stop === 'src/notes.md') { w('src/notes.md', 'main notes\nfixed for the new main\n'); return verdict('advance'); }
-        if (k === 2) { fs.appendFileSync(path.join(dir, 'src/add.sh'), '# outside the conflict\n'); return verdict('advance'); }
+        if (k === 2) { fs.appendFileSync(path.join(dir, 'src/add.sh'), '# outside the conflict\n'); venv(); return verdict('advance'); }
         if (k === 3) { execFileSync('git', ['-C', dir, 'add', 'CHANGELOG.md']); return verdict('advance'); }
         if (k === 4) { w('CHANGELOG.md', '- something else\n- add.sh\n'); return verdict('advance'); }
         if (k === 6) return verdict('blocked', { reason: 'Which changelog wins is a product call.' });
