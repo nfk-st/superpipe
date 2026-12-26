@@ -73,6 +73,8 @@ expect 'and removes its worktree' only_main
 prof 'touch stray.txt' 'true' '[]'
 expect 'setup that leaves an unignored file fails the check, naming the file' refused 'stray.txt' sp profile check --repo $REPO
 expect 'and removes its worktree' only_main
+prof 'touch s01 s02 s03 s04 s05 s06 s07 s08 s09 s10 s11 s12' 'true' '[]'
+expect 'or the first ten of many' refused 's09, s10 and 2 more.' sp profile check --repo $REPO
 
 prof 'true' 'true' '["echo x >> tests/a.test.sh"]'
 expect 'a check that edits a tracked file fails, naming it, as it would fail a gate' refused 'edited tracked files, and a gate fails a command that does: tests/a.test.sh' sp profile check --repo $REPO

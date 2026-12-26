@@ -443,7 +443,7 @@ async function discardLeftovers(st: RunState) {
   const left = await g.changedFiles(st.dir, 'HEAD');
   if (!left.length) return;
   await g.resetHard(st.dir, 'HEAD');
-  await log(st, `undid ${left.length} file(s) the driver's commands left in the tree: ${firstTen(left)}`);
+  await log(st, `undid ${left.length} file(s) the driver's commands left in the tree: ${g.firstTen(left)}`);
 }
 
 /**
@@ -472,7 +472,7 @@ async function runCommands(st: RunState, stage: StageConfig, cmds: string[], tes
       }
       const edited = await g.editedFiles(st.dir);
       if (edited.length) {
-        return { ok: false, reason: `The driver ran \`${cmd}\` and it passed, but it edited ${firstTen(ticked(edited))}, so it didn't judge the committed code. The driver undid those edits. If they're right, as a formatter's are, make them yourself. If the command edits those files on every run, return \`blocked\`: the human has to change the command.` };
+        return { ok: false, reason: `The driver ran \`${cmd}\` and it passed, but it edited ${g.firstTen(ticked(edited))}, so it didn't judge the committed code. The driver undid those edits. If they're right, as a formatter's are, make them yourself. If the command edits those files on every run, return \`blocked\`: the human has to change the command.` };
       }
     }
     return { ok: true };
@@ -537,7 +537,7 @@ async function settleTurn(st: RunState, cfg: Config, stage: StageConfig, v: Verd
     // Staged first: `git restore` can't delete a new file that was never added.
     await g.git(st.dir, ['add', '-A']);
     await g.restorePaths(st.dir, start, outside);
-    await log(st, `undid edits outside ${stage.id}'s paths: ${firstTen(outside)}`);
+    await log(st, `undid edits outside ${stage.id}'s paths: ${g.firstTen(outside)}`);
   }
   await g.git(st.dir, ['reset', '--soft', start]);
   const { subject, fallback } = subjectFor(stage, v ?? {});
@@ -547,7 +547,7 @@ async function settleTurn(st: RunState, cfg: Config, stage: StageConfig, v: Verd
 }
 
 const undoneNote = (files: string[]) =>
-  `Your edits to ${firstTen(ticked(files))} were undone, because they're outside this stage's writable paths. The rest of your work is kept, committed at HEAD. If one of those files genuinely has to change, return a revert verdict targeting the stage that owns it.`;
+  `Your edits to ${g.firstTen(ticked(files))} were undone, because they're outside this stage's writable paths. The rest of your work is kept, committed at HEAD. If one of those files genuinely has to change, return a revert verdict targeting the stage that owns it.`;
 
 /** One author turn, settled. An outcome is why the stage can't go on to its checks. With none, `st.authored` is set. */
 async function authorTurn(st: RunState, cfg: Config, stage: StageConfig, author: AgentSpec): Promise<Outcome | undefined> {
@@ -739,7 +739,7 @@ async function keepHumanEdits(st: RunState, p: Pause) {
   const now = await g.head(st.dir);
   if (now === p.head) return;
   st.stageStart[st.current] = now;
-  await log(st, `kept what the human changed while the run was paused${edited.length ? `, committing ${firstTen(edited)}` : ''}`);
+  await log(st, `kept what the human changed while the run was paused${edited.length ? `, committing ${g.firstTen(edited)}` : ''}`);
 }
 
 /** A human picking a run up: after an approval or escalation pause, after a crash, or to send it to another stage. */
@@ -911,9 +911,6 @@ const withoutHints = (error: string) => error.split('\n').filter((l) => !l.start
 const ticked = (files: string[]) => files.map((f) => `\`${f}\``);
 const quoted = (files: string[]) => ticked(files).join(', ');
 
-/** For a list with no bound: a Python .venv is thousands of files, which would crowd out the rest of a message. */
-const firstTen = (files: string[]) => files.slice(0, 10).join(', ') + (files.length > 10 ? ` and ${files.length - 10} more` : '');
-
 /**
  * The base moved under the PR, so the branch moves onto its new tip, keeping the history linear. The green gate checks
  * the result before the next poll pushes it. A gate that fails is a visit for the stage, and so is a conflict, which
@@ -1029,9 +1026,9 @@ async function resolveConflicts(st: RunState, cfg: Config, stage: StageConfig): 
       return { kind: 'escalate', reason: `${labelOf(author)} ran git's rebase or commit commands itself while resolving conflicts, so the driver put ${st.branch} back as it was. Rebase it onto origin/${base} by hand, then resume.` };
     }
     const outside = await g.restoreStop(st.dir, before, files);
-    if (outside.length) await log(st, `undid edits outside the conflicted files: ${firstTen(outside)}`);
+    if (outside.length) await log(st, `undid edits outside the conflicted files: ${g.firstTen(outside)}`);
     const undone = outside.length
-      ? `Your edits to ${firstTen(ticked(outside))} were undone: while the rebase is stopped, you may edit only the conflicted files. The green gate runs once the rebase is done, and anything else that has to change comes back to you then.`
+      ? `Your edits to ${g.firstTen(ticked(outside))} were undone: while the rebase is stopped, you may edit only the conflicted files. The green gate runs once the rebase is done, and anything else that has to change comes back to you then.`
       : '';
     if (r.kind === 'fail') return { kind: r.fatal ? 'escalate' : 'retry', reason: [r.reason, undone].filter(Boolean).join('\n\n') };
     const v = r.verdict;
@@ -1209,7 +1206,7 @@ export async function setUp(st: RunState, cfg: Config): Promise<boolean> {
   }
   const dirty = await g.changedFiles(st.dir, 'HEAD');
   if (dirty.length) {
-    return fail(`Setup left files that aren't ignored, so every stage's write policy would reject them: ${firstTen(ticked(dirty))}. Make setup write only ignored files.`);
+    return fail(`Setup left files that aren't ignored, so every stage's write policy would reject them: ${g.firstTen(ticked(dirty))}. Make setup write only ignored files.`);
   }
   st.setupDone = true;
   await save(st);

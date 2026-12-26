@@ -118,11 +118,11 @@ export async function checkProfile(repo: string) {
     };
     if (cfg.setup) await run(cfg.setup);
     const dirty = await g.changedFiles(dir, 'HEAD');
-    if (dirty.length) throw new Error(`Setup left files that aren't ignored, so every stage's write policy would reject them: ${dirty.join(', ')}. Make setup write only ignored files.`);
+    if (dirty.length) throw new Error(`Setup left files that aren't ignored, so every stage's write policy would reject them: ${g.firstTen(dirty)}. Make setup write only ignored files.`);
     for (const cmd of [cfg.commands.test, ...(cfg.commands.checks ?? [])]) {
       await run(cmd.replaceAll('{base}', baseSha));
       const edited = await g.editedFiles(dir);
-      if (edited.length) throw new Error(`\`${cmd}\` edited tracked files, and a gate fails a command that does: ${edited.join(', ')}. Use a command that only checks.`);
+      if (edited.length) throw new Error(`\`${cmd}\` edited tracked files, and a gate fails a command that does: ${g.firstTen(edited)}. Use a command that only checks.`);
     }
     console.log('\nProfile check passed.');
   } finally {

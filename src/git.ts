@@ -184,3 +184,6 @@ export function sh(cmd: string, cwd: string): Promise<{ code: number; output: st
 }
 
 export const tail = (s: string, lines: number) => s.split('\n').slice(-lines).join('\n');
+
+/** For a list with no bound: a Python .venv is thousands of files, which would crowd out the rest of a message. */
+export const firstTen = (files: string[]) => files.slice(0, 10).join(', ') + (files.length > 10 ? ` and ${files.length - 10} more` : '');
