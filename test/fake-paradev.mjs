@@ -101,6 +101,8 @@ if (c1 === 'workspaces' && c2 === 'create') {
   fs.mkdirSync(path.join(dir, 'node_modules'), { recursive: true }); fs.writeFileSync(path.join(dir, 'node_modules/.setup-done'), '');
   D.ws.ws1 = { dir, branch: flag('branch') }; out({ workspace: { id: 'ws1' }, alreadyExists: false }, true);
 }
+// As on an account with cloud workspaces, where a lookup without --local searches only the cloud.
+if (c1 === 'workspaces' && c2 === 'get' && !a.includes('--local')) { process.stderr.write(`Error: No cloud workspace ${a[2]} in this organization`); process.exit(1); }
 if (c1 === 'workspaces' && c2 === 'get') out({ id: a[2], branch: D.ws[a[2]].branch, worktreePath: D.ws[a[2]].dir });
 // FAKE_CHAT: the account's chat setting is on, so Paradev opens the agent as a chat.
 if (c1 === 'agents' && c2 === 'create' && process.env.FAKE_CHAT) out({ kind: 'chat', sessionId: 'chat-1', label: flag('agent') });

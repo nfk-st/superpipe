@@ -1,6 +1,6 @@
 /**
- * Thin wrapper over the `paradev` CLI (beta). Calls pass --local, except `workspaces get` and `notifications show`:
- * several commands default to the cloud when the account has cloud workspaces.
+ * Thin wrapper over the `paradev` CLI (beta). Every command that takes --local gets it: several default to the cloud
+ * when the account has cloud workspaces.
  * Shapes below are from the CLI reference docs as of Oct 2026; the ones marked VERIFY weren't documented precisely and
  * are read defensively.
  */
@@ -76,7 +76,7 @@ export async function workspaceCreate(o: {
  * overrides --field, so a driver launched from an agent shell got the whole object.
  */
 export async function workspaceField(id: string, field: string): Promise<string> {
-  const ws = await json<Record<string, unknown>>(['workspaces', 'get', id]);
+  const ws = await json<Record<string, unknown>>(['workspaces', 'get', id, '--local']);
   const v = ws[field];
   if (typeof v !== 'string') throw new Error(`No string ${field} in: ${JSON.stringify(ws).slice(0, 300)}`);
   return v;
