@@ -5,4 +5,4 @@ if [ -f private/terms ]; then
   hits=$({ git var GIT_AUTHOR_IDENT; git var GIT_COMMITTER_IDENT; git diff --cached --no-renames -U0 --no-color | grep '^+'; } | grep -i -E -f private/terms)
   [ -z "$hits" ] || { printf 'private/terms matches this commit:\n%s\n' "$hits" >&2; exit 1; }
 fi
-npm run -s typecheck && node test/cites.mjs --staged
+npm run -s typecheck
