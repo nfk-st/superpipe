@@ -146,6 +146,8 @@ export async function defaultBranch(dir: string) {
 }
 
 const COMMAND_LIMIT_MS = Number(process.env.PIPELINE_COMMAND_LIMIT_MS ?? 30 * 60 * 1000);
+// Only a command output's tail is ever shown or logged, so a chatty one can't grow the driver's memory without bound.
+const OUTPUT_KEEP = 8 << 20;
 const running = new Set<ChildProcess>();
 
 /** To the shell and everything it started: a signal to the shell alone leaves those running, with its output still open. */
@@ -164,8 +166,9 @@ export function sh(cmd: string, cwd: string): Promise<{ code: number; output: st
     const child = spawn('/bin/sh', ['-c', cmd], { cwd, detached: true, env: { ...process.env, CI: '1', FORCE_COLOR: '0', OPENSPEC_TELEMETRY: '0' } });
     running.add(child);
     let output = '', killed = false;
-    child.stdout.on('data', (d) => (output += d));
-    child.stderr.on('data', (d) => (output += d));
+    const keep = (d: Buffer) => { output += d; if (output.length > OUTPUT_KEEP) output = output.slice(-OUTPUT_KEEP); };
+    child.stdout.on('data', keep);
+    child.stderr.on('data', keep);
     const timer = setTimeout(() => {
       killed = true;
       output += `\n[driver] killed after ${COMMAND_LIMIT_MS / 1000}s`;
