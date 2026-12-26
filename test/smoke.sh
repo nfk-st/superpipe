@@ -114,6 +114,16 @@ alt nostage config.json '.stages.deploy = { "author": { "agent": "claude" } }'
 expect 'an override for a stage the template lacks is refused' refused 'has no stage "deploy"' using nostage config --repo $REPO
 alt typo config.json '.stages.review = { "reviewer": [{ "agent": "codex" }] }'
 expect 'and so is an override key no stage has' refused 'unknown key(s) reviewer' using typo config --repo $REPO
+alt badtop config.json '. + { "limit": { "stallSec": 9 } }'
+expect 'and so is a misspelt key at the top of the operator config' refused 'config.json has unknown key(s) limit' using badtop config --repo $REPO
+alt badlimit config.json '.limits.stalSec = 9'
+expect 'or inside its limits' refused "config.json's limits has unknown key(s) stalSec" using badlimit config --repo $REPO
+alt o-preset config.json '. + { "preset": "openspec" }'
+expect "or one only a profile's would be read" refused 'config.json has unknown key(s) preset' using o-preset config --repo $REPO
+alt p-ship repos/widget.json '. + { "ship": { "draftPR": false } }'
+expect "and so is one in a profile's ship" refused "widget.json's ship has unknown key(s) draftPR" using p-ship config --repo $REPO
+alt p-noship repos/widget.json '. + { "ship": false }'
+expect "or a ship that isn't an object, which would push all the same" refused '"ship" must be an object' using p-noship config --repo $REPO
 alt notemplate config.json '. + { "template": "nope" }'
 expect 'an unknown template is refused' refused 'No template named "nope"' using notemplate config --repo $REPO
 alt notest repos/widget.json 'del(.commands.test)'

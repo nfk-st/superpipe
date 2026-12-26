@@ -8,7 +8,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import picomatch from 'picomatch';
-import { CMD, findProfile, isObject, operatorConfig, operatorKeys, PERSONAL_REPOS, profileTarget, readJson, remoteKey, remoteSlug, resolveConfig, SUPERPIPE_HOME, type Json } from './config.ts';
+import { checkProfileKeys, CMD, findProfile, isObject, operatorConfig, PERSONAL_REPOS, profileTarget, readJson, remoteKey, remoteSlug, resolveConfig, SUPERPIPE_HOME, type Json } from './config.ts';
 import * as g from './git.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -62,8 +62,7 @@ export async function exportProfile(repo: string) {
 export async function importProfile(file: string) {
   const parsed = await readJson(file);
   if (!isObject(parsed) || typeof parsed.remote !== 'string') throw new Error(`${file} isn't a profile: it needs a "remote" string.`);
-  const owned = operatorKeys(parsed);
-  if (owned.length) throw new Error(`${file} sets ${owned.join(', ')}. The template, lineup, limits and timeouts are each operator's own, so a profile can't set them.`);
+  checkProfileKeys(file, parsed);
   const target = await profileTarget(parsed.remote);
   const existed = existsSync(target);
   await mkdir(dirname(target), { recursive: true });

@@ -38,6 +38,8 @@ jq '. + { "gates": { "approveAfter": [] } }' $T/v2.json > $T/gates.json
 expect 'a profile that sets gates is refused' refused 'sets gates' imp $T/gates.json
 jq '. + { "stages": { "implement": { "author": { "agent": "codex" } } } }' $T/v2.json > $T/lineup.json
 expect 'and so is one that sets a lineup' refused 'sets stages.implement.author' imp $T/lineup.json
+jq '.commands.check = ["true"]' $T/v2.json > $T/typo.json
+expect 'and so is one with a misspelt key' refused "typo.json's commands has unknown key(s) check" imp $T/typo.json
 expect 'and the saved one is left alone' json '.commands.test == "v2"' $H2/repos/older.json
 echo '{ "commands": {} }' > $T/noremote.json
 expect 'a file with no remote is refused' refused 'needs a "remote" string' imp $T/noremote.json

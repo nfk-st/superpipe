@@ -139,7 +139,9 @@ Your config also owns:
 - **`fatalPhrases`:** words that mark an agent's failure as a quota or login problem, beyond the built-in ones, so the run pauses instead of retrying. They're matched in the last 20 lines of its screen, ignoring case.
 - **`profileAgent`:** the command `superpipe profile` starts. Default `claude`.
 
-A profile can't set `template`, `limits`, or any stage key but the four in "Profiles".
+A profile can't set `template`, `limits`, `profileAgent`, or any stage key but the four in "Profiles".
+
+A key superpipe doesn't know, such as a misspelt one, is refused in your config and in a profile. The exception is under `paths`, where a template of yours may use names of its own.
 
 `superpipe config --repo <path>` prints the config a run in that repo would freeze.
 
@@ -240,7 +242,7 @@ superpipe profile import widget.json
 - **Check** runs in a fresh worktree at origin's base branch, as a run would. So gitignored build output in your checkout can't hide a step that setup is missing.
   - It stops at the first failure, and keeps that command's output in `~/.superpipe/checks/`.
   - It doesn't cover the re-run of a failing test command, `stages.<id>.checks`, `setupReadyFile`, or the repo's own Paradev setup script.
-- **Import** refuses a profile that sets what an operator owns. It saves over the profile you already have for that repo, so no stale copy can outrank it.
+- **Import** refuses a profile that sets what an operator owns, or a key superpipe doesn't know. It saves over the profile you already have for that repo, so no stale copy can outrank it.
 
 ## Spec formats
 

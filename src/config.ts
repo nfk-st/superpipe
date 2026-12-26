@@ -85,26 +85,54 @@ export async function profileTarget(remote: string): Promise<string> {
 /** A file name for the whole remote: `git@github.com:Org/Repo.git` → `github-com-org-repo`. */
 export const remoteSlug = (remote: string) => remoteKey(remote).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-export const operatorConfig = async (): Promise<Json> => (existsSync(OPERATOR_FILE) ? readJson(OPERATOR_FILE) : {});
+const SHARED_KEYS = ['commands', 'paths', 'stages', 'ship', 'setup', 'setupReadyFile', 'setupTimeoutSec', 'instructions', 'fatalPhrases', 'testsMustFailBeforeImplement'];
+const OPERATOR_KEYS = ['template', 'limits', 'profileAgent', ...SHARED_KEYS];
+const PROFILE_KEYS = ['remote', 'preset', ...SHARED_KEYS];
+/** Not `paths`: a template of the operator's may use path names of its own. */
+const NESTED_KEYS = {
+  commands: ['test', 'checks'],
+  limits: ['maxAttemptsPerStage', 'maxReviewRounds', 'maxTransitions', 'humanWaitSec', 'defaultTimeoutSec', 'stallSec', 'watchSec', 'watchDays'],
+  ship: ['push', 'draftPr', 'prBody', 'baseBranch'],
+};
+
+const unknownKeys = (where: string, o: Json, allowed: string[]) => {
+  const bad = Object.keys(o).filter((k) => !allowed.includes(k));
+  if (bad.length) throw new Error(`${where} has unknown key(s) ${bad.join(', ')}. It may set ${allowed.join(', ')}.`);
+};
+
+/** A misspelt key would otherwise do nothing, and the default would apply unseen. */
+function checkKeys(file: string, layer: Json, allowed: string[]) {
+  unknownKeys(file, layer, allowed);
+  for (const [k, keys] of Object.entries(NESTED_KEYS)) {
+    if (layer[k] === undefined) continue;
+    if (!isObject(layer[k])) throw new Error(`${file}: "${k}" must be an object, and it's ${JSON.stringify(layer[k])}.`);
+    unknownKeys(`${file}'s ${k}`, layer[k], keys);
+  }
+}
+
+export async function operatorConfig(): Promise<Json> {
+  const operator = existsSync(OPERATOR_FILE) ? await readJson(OPERATOR_FILE) : {};
+  if ('gates' in operator) {
+    throw new Error(`${OPERATOR_FILE} sets gates, which ${CMD} doesn't read. Approvals are template stages now: the default template pauses at approve-spec and approve-ship, and before a revert to spec. Remove "gates". To pause elsewhere, copy templates/default.json into ${TEMPLATE_DIRS[0]} under a new name, change it, and set "template" to that name.`);
+  }
+  checkKeys(OPERATOR_FILE, operator, OPERATOR_KEYS);
+  return operator;
+}
 
 /** What a profile may set per stage. */
 const PROFILE_STAGE_KEYS = ['checks', 'extraWritable', 'extraForbidden', 'forbiddenExcept'];
 const STAGE_KEYS = ['id', 'human', 'author', 'interactive', 'reviewers', 'timeoutSec', 'writes', 'forbids', 'gate', 'commitType', 'approveRevert', 'pr', 'watch', ...PROFILE_STAGE_KEYS];
 const STAGE_ID = /^[a-z0-9][a-z0-9-]*$/;
 
-/** What a profile may not set: the template, lineup, limits and timeouts follow the operator's accounts and taste, not the repo. */
-export function operatorKeys(profile: Json): string[] {
-  const keys = ['template', 'gates', 'limits'].filter((k) => k in profile);
+/** Refuses what a profile may not set: the template, lineup, limits and timeouts follow the operator's accounts and taste, not the repo. */
+export function checkProfileKeys(file: string, profile: Json) {
+  const owned = ['template', 'gates', 'limits', 'profileAgent'].filter((k) => k in profile);
   for (const [id, sc] of Object.entries(isObject(profile.stages) ? profile.stages : {})) {
-    if (isObject(sc)) keys.push(...Object.keys(sc).filter((k) => !PROFILE_STAGE_KEYS.includes(k)).map((k) => `stages.${id}.${k}`));
+    if (isObject(sc)) owned.push(...Object.keys(sc).filter((k) => !PROFILE_STAGE_KEYS.includes(k)).map((k) => `stages.${id}.${k}`));
   }
-  return keys;
+  if (owned.length) throw new Error(`${file} sets ${owned.join(', ')}. A profile holds facts about the repo. The template, lineup, limits and timeouts are each operator's own, in ${OPERATOR_FILE}.`);
+  checkKeys(file, profile, PROFILE_KEYS);
 }
-
-const unknownKeys = (where: string, stage: Json, allowed: string[]) => {
-  const bad = Object.keys(stage).filter((k) => !allowed.includes(k));
-  if (bad.length) throw new Error(`${where} has unknown key(s) ${bad.join(', ')}. A stage may set ${allowed.join(', ')}.`);
-};
 
 async function loadTemplate(name: string): Promise<Json[]> {
   const file = STAGE_ID.test(name) ? TEMPLATE_DIRS.map((d) => join(d, `${name}.json`)).find((f) => existsSync(f)) : undefined;
@@ -170,13 +198,9 @@ const withoutStages = ({ stages: _stages, ...rest }: Json) => rest;
 
 export async function resolveConfig(repo: string): Promise<Config> {
   const operator = await operatorConfig();
-  if ('gates' in operator) {
-    throw new Error(`${OPERATOR_FILE} sets gates, which ${CMD} doesn't read. Approvals are template stages now: the default template pauses at approve-spec and approve-ship, and before a revert to spec. Remove "gates". To pause elsewhere, copy templates/default.json into ${TEMPLATE_DIRS[0]} under a new name, change it, and set "template" to that name.`);
-  }
   const { file, profile } = await findProfile(repo);
+  checkProfileKeys(file, profile);
   const { remote: _remote, ...facts } = profile;
-  const owned = operatorKeys(facts);
-  if (owned.length) throw new Error(`${file} sets ${owned.join(', ')}. A profile holds facts about the repo. The template, lineup, limits and timeouts are each operator's own, in ${OPERATOR_FILE}.`);
   const preset = (facts.preset ?? 'markdown') as string;
   if (!Object.hasOwn(PRESETS, preset)) throw new Error(`${file} has preset "${preset}"; use ${Object.keys(PRESETS).join(' or ')}.`);
   const presetLayer = PRESETS[preset as keyof typeof PRESETS];
