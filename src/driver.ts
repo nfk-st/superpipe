@@ -64,7 +64,7 @@ export async function liveDriver(id: string): Promise<number | undefined> {
 
 /**
  * Makes this process the run's one driver until it exits: a second would close the first's agents and reset the tree
- * under it. Ctrl-C exits through process.exit, so the pid file goes then too, and the message names the run.
+ * under it. A signal exits through process.exit (see cli.ts), so the pid file goes then too, and the message names the run.
  */
 export async function claimRun(id: string) {
   const file = join(runDir(id), 'driver.pid');
@@ -83,13 +83,10 @@ export async function claimRun(id: string) {
     if ((pid && pid !== process.pid) || retried) throw new Error(`Another ${CMD}${pid ? ` (pid ${pid})` : ''} is still driving this run. Stop it first, or delete ${file} if that process isn't ${CMD}.`);
     await rm(file, { force: true });
   }
-  process.on('exit', () => {
+  process.on('exit', (code) => {
     // Only our own: the file may hold the next driver's pid by now.
     try { if (readFileSync(file, 'utf8') === mine) rmSync(file); } catch { /* already gone */ }
-  });
-  process.on('SIGINT', () => {
-    console.log(`\nInterrupted. Resume with: ${CMD} resume ${id}`);
-    process.exit(130);
+    if (code > 128) console.log(`\nInterrupted. Resume with: ${CMD} resume ${id}`);
   });
 }
 
@@ -458,6 +455,10 @@ async function runGate(st: RunState, cfg: Config, stage: StageConfig): Promise<G
   if (stage.gate !== 'red' || cfg.testsMustFailBeforeImplement === false) return { ok: true };
   const r = await g.sh(withBase(st, cfg.commands.test), st.dir);
   const file = await saveArtifact(st, `${visitKey(st, stage)}-red.log`, r.output);
+  // Not proof that the behaviour is missing: a suite that never ends says nothing about it.
+  if (r.killed) {
+    return { ok: false, reason: `The driver ran \`${cfg.commands.test}\` and killed it, because it hadn't finished within its time limit. Make every test end by itself, with a timeout on anything it waits for. Full log: ${file}. Last lines:\n\n\`\`\`\n${g.tail(r.output, 40)}\n\`\`\`` };
+  }
   const upTo = cfg.stages.slice(0, idx(cfg, stage.id) + 1).map((s) => writePolicy(cfg, st.slug, s));
   const committed = (await g.git(st.dir, ['diff', '--name-only', '--no-renames', '-z', st.baseSha, 'HEAD'])).split('\0').filter(Boolean);
   const code = committed.find((f) => !upTo.some((p) => p.allows(f)));

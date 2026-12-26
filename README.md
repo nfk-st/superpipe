@@ -85,7 +85,7 @@ At `start`, the driver resolves the repo's config and freezes it and the prompts
 - **`red`:** the test command must fail once the author is done, so new tests prove the behaviour is missing. Once the branch has code (a committed change no stage up to this one may write), a passing suite stops being proof of anything, so the result goes to the stage's reviewers instead. `testsMustFailBeforeImplement: false` turns red gates off, for a pure refactor.
 - **`green`:** the test command and the profile's checks must pass. A failing test command is re-run once before the driver acts on it, so one flaky test doesn't cost the stage. A command the driver killed for hanging isn't re-run, and nor are the checks.
 - **On a review-only stage,** the green gate runs before the reviewers. If it fails, the run goes back to the nearest earlier author stage with a green gate.
-- **Gate and setup commands are killed after 30 minutes,** and that isn't configurable. A killed command fails without a re-run.
+- **Gate and setup commands are killed after 30 minutes,** with everything they started, and that isn't configurable. A killed command fails without a re-run, at a red gate too: a suite that never ends proves nothing.
 
 Run state lives outside the worktree, in `~/.superpipe/runs/<id>/`: the state, the frozen config and prompts, `log.jsonl`, and every gate's output. So nothing the driver commits or resets touches it.
 
@@ -364,7 +364,7 @@ bash test/profile.sh                      # superpipe profile: build with a fake
 FAKE_MODE=steward-comments bash test/smoke.sh   # one mode; smoke.sh's header says what each covers
 ```
 
-`test/matrix.sh` holds the full list of 33 configurations. `FAKE_NO_WAIT=` (empty) exercises the `agents wait` path; add `FAKE_HOOKLESS=1 PIPELINE_STATE_GRACE_MS=500` for an agent with no state hooks.
+`test/matrix.sh` holds the full list of 34 configurations. `FAKE_NO_WAIT=` (empty) exercises the `agents wait` path; add `FAKE_HOOKLESS=1 PIPELINE_STATE_GRACE_MS=500` for an agent with no state hooks.
 
 The smoke runs superpipe through a symlink to `bin/superpipe`, as `npm link` installs it.
 

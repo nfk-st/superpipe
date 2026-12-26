@@ -467,6 +467,9 @@ async function main() {
   process.exit(1);
 }
 
+// Left to its default, a signal skips the exit handlers, which free the run and stop its commands.
+for (const [signal, n] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]] as const) process.on(signal, () => process.exit(128 + n));
+
 main().catch((e) => {
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);

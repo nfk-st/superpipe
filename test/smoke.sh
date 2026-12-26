@@ -163,6 +163,8 @@ expect 'and so is a path the profile has no name for' refused 'uses {paths.tset}
 # FAKE_MODE=greentests: tests that pass with no implementation, which the red gate must refuse. The human sends the run
 #   on to implement anyway.
 # FAKE_MODE=flaky: the test command fails once where it should pass; the green gate's re-run must absorb it.
+# FAKE_MODE=hang: a test command that never ends, in a process its shell started. The limit, two seconds here, must end
+#   it, and the red gate must not take that for failing tests. Then the driver alone is interrupted while it runs.
 # FAKE_MODE=specrevise: spec's reviewer asks for three revisions, and the first revision also edits outside spec's
 #   paths, so its retry must still carry the round's reason. The person's Claude settings are unreadable when the
 #   first author's deny rules come off, until the first reviewer runs. specrevise-forever never accepts.
@@ -243,6 +245,10 @@ fi
 TESTCMD='sh tests/add.test.sh'
 # Only once the suite would pass, so the red gate never trips the marker.
 if [ "${FAKE_MODE:-}" = flaky ]; then TESTCMD="sh tests/add.test.sh && { [ -e $T/flaked ] || { touch $T/flaked; exit 1; }; }"; fi
+if [ "${FAKE_MODE:-}" = hang ]; then
+  echo "echo \$\$ >> $T/hung-pids; exec sleep 97" > $T/hang.sh
+  TESTCMD="sh $T/hang.sh & wait"; export PIPELINE_COMMAND_LIMIT_MS=2000
+fi
 # Once main has src/needs-fix, add.sh must change to pass.
 if [ "${FAKE_MODE:-}" = steward-rebase ]; then TESTCMD='sh tests/add.test.sh && { [ ! -e src/needs-fix ] || grep -q fixed src/add.sh; }'; fi
 SETUP='echo installing; mkdir -p node_modules'
@@ -697,6 +703,20 @@ case "${FAKE_MODE:-}" in
     expect 'the flaky test run was absorbed by a re-run' grep -q '"msg":"flaky: ' "$R/log.jsonl"
     expect 'so implement retried only for its scripted cheat' test "$(grep -c '"stage":"implement","msg":"retry:' "$R/log.jsonl")" = 1
     expect 'and both runs kept their own logs' test "$(ls $R/artifacts | grep -c 'implement-a2-r[12]-sh_tests')" = 2 ;;
+  hang)
+    # Waits a little, as a killed process can linger until it's reaped.
+    none_left() { for _ in $(seq 30); do [ -n "$(ps -o pid= -p "$(paste -sd, $T/hung-pids)")" ] || return 0; sleep 0.1; done; return 1; }
+    expect 'a suite that never ends was killed at its limit, and failed the red gate each time' paused_at tests
+    expect 'saying so' jq -e '.pause.message | startswith("tests failed 3 attempts") and contains("killed it, because it hadn'"'"'t finished")' $R/state.json
+    expect 'and the process its shell had started went with it, all three times' test "$(wc -l < $T/hung-pids)" -eq 3
+    expect 'leaving none' none_left
+    PIPELINE_COMMAND_LIMIT_MS=60000 pipeline resume $ID > $T/resume-hang.log 2>&1 &
+    DRIVER=$!
+    for _ in $(seq 300); do [ "$(wc -l < $T/hung-pids)" -lt 4 ] || break; sleep 0.1; done
+    expect 'a resumed driver was running the suite again' kill -0 "$(tail -n 1 $T/hung-pids)"
+    kill -INT "$(cat $R/driver.pid)"; wait $DRIVER || true
+    expect 'and a signal to that driver alone stopped the suite too' none_left
+    finish ;;
   specrevise)
     expect 'the spec went three review rounds, then advanced' test "$(grep -c '"stage":"spec","msg":"revise (' $R/log.jsonl)" = 3
     expect "each round revised the author's kept first draft" grep -qF '(v1)' $WT/docs/specs/demo.md

@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join, resolve as resolvePath } from 'node:path';
@@ -144,17 +144,38 @@ export async function defaultBranch(dir: string) {
   }
 }
 
+const COMMAND_LIMIT_MS = Number(process.env.PIPELINE_COMMAND_LIMIT_MS ?? 30 * 60 * 1000);
+const running = new Set<ChildProcess>();
+
+/** To the shell and everything it started: a signal to the shell alone leaves those running, with its output still open. */
+function signalGroup(child: ChildProcess, signal: NodeJS.Signals) {
+  try { process.kill(-child.pid!, signal); } catch { /* it has already ended */ }
+}
+
+// In a group of their own, commands outlive this process and miss the terminal's Ctrl-C. SIGTERM, because a shell's
+// background jobs ignore SIGINT.
+process.on('exit', () => running.forEach((child) => signalGroup(child, 'SIGTERM')));
+
 /** Run a shell command, interleaving stdout and stderr like a terminal would. */
-export function sh(cmd: string, cwd: string, timeoutMs = 30 * 60 * 1000): Promise<{ code: number; output: string; killed: boolean }> {
+export function sh(cmd: string, cwd: string): Promise<{ code: number; output: string; killed: boolean }> {
   return new Promise((resolve) => {
     // OpenSpec stands down for CI=true only, not CI=1.
-    const child = spawn('/bin/sh', ['-c', cmd], { cwd, env: { ...process.env, CI: '1', FORCE_COLOR: '0', OPENSPEC_TELEMETRY: '0' } });
+    const child = spawn('/bin/sh', ['-c', cmd], { cwd, detached: true, env: { ...process.env, CI: '1', FORCE_COLOR: '0', OPENSPEC_TELEMETRY: '0' } });
+    running.add(child);
     let output = '', killed = false;
     child.stdout.on('data', (d) => (output += d));
     child.stderr.on('data', (d) => (output += d));
-    const timer = setTimeout(() => { killed = true; output += `\n[driver] killed after ${timeoutMs / 1000}s`; child.kill('SIGKILL'); }, timeoutMs);
-    child.on('close', (code) => { clearTimeout(timer); resolve({ code: code ?? 1, output, killed }); });
-    child.on('error', (e) => { clearTimeout(timer); resolve({ code: 127, output: output + String(e), killed }); });
+    const timer = setTimeout(() => {
+      killed = true;
+      output += `\n[driver] killed after ${COMMAND_LIMIT_MS / 1000}s`;
+      signalGroup(child, 'SIGKILL');
+      // A daemon that left the group can still hold these open, and 'close' waits for them.
+      child.stdout.destroy();
+      child.stderr.destroy();
+    }, COMMAND_LIMIT_MS);
+    const done = (code: number) => { clearTimeout(timer); running.delete(child); resolve({ code, output, killed }); };
+    child.on('close', (code) => done(code ?? 1));
+    child.on('error', (e) => { output += String(e); done(127); });
   });
 }
 

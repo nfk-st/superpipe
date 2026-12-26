@@ -10,6 +10,7 @@ CONFIGS=(
   'fatal FAKE_MODE=faults FAKE_FATAL=custom-quota-wall'
   'claudelimit FAKE_MODE=faults FAKE_QUOTA=claude'
   'flaky FAKE_MODE=flaky'
+  'hang FAKE_MODE=hang'
   'greentests FAKE_MODE=greentests'
   'specrevise FAKE_MODE=specrevise'
   'specrevise-forever FAKE_MODE=specrevise-forever'

@@ -19,7 +19,7 @@ if (a[0] === 'pr' && a[1] === 'view') {
   if (!V.heads.includes(head)) V.heads.push(head);
   const n = (V.views[head] = (V.views[head] ?? 0) + 1); const h = V.heads.indexOf(head) + 1; V.reads++;
   V.h = h; V.n = n; // for the comment lists the driver reads next
-  fs.writeFileSync(f, JSON.stringify(V));
+  fs.writeFileSync(f + '.tmp', JSON.stringify(V)); fs.renameSync(f + '.tmp', f); // steer can kill this mid-write
   const test = (conclusion) => ({ __typename: 'CheckRun', name: 'test (ubuntu)', workflowName: 'CI', status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion: conclusion ?? '', detailsUrl: 'https://example.test/runs/1' });
   const lint = (state) => ({ __typename: 'StatusContext', context: 'lint', state, targetUrl: 'https://example.test/lint' });
   const docs = { __typename: 'CheckRun', name: 'docs', workflowName: 'Docs', status: 'COMPLETED', conclusion: 'CANCELLED', detailsUrl: 'https://example.test/docs' };
