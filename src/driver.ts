@@ -860,8 +860,20 @@ type Check = { name: string; link?: string; pending: boolean; failed: boolean };
 /** gh's statusCheckRollup mixes check runs and commit statuses, each with its own words for the outcome. */
 function checkOf(c: Record<string, string>): Check {
   if (c.__typename === 'StatusContext') return { name: c.context, link: c.targetUrl, pending: ['PENDING', 'EXPECTED'].includes(c.state), failed: ['FAILURE', 'ERROR'].includes(c.state) };
-  // Not CANCELLED: a newer push cancels the run it replaces, which says nothing about the code.
   return { name: c.workflowName ? `${c.workflowName} / ${c.name}` : c.name, link: c.detailsUrl, pending: c.status !== 'COMPLETED', failed: ['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE'].includes(c.conclusion) };
+}
+
+/**
+ * The newest run of each check. GitHub also lists the runs it replaced, as when editing a PR's title starts a workflow
+ * again, and an old failure there is over. A run still going is the newest, and one cancelled or skipped judged nothing.
+ * shortcut: two triggers of one workflow share a name, so one's pass can hide the other's failure. gh's JSON doesn't name the trigger; ask GraphQL for it if that bites.
+ */
+function newestChecks(rollup: Record<string, string>[]): Check[] {
+  const newest = new Map<string, Check>();
+  const runs = rollup.filter((c) => !['CANCELLED', 'SKIPPED'].includes(c.conclusion)).map((c) => ({ check: checkOf(c), started: c.startedAt ?? '' }));
+  runs.sort((a, b) => Number(a.check.pending) - Number(b.check.pending) || (a.started < b.started ? -1 : 1));
+  for (const { check } of runs) newest.set(check.name, check);
+  return [...newest.values()];
 }
 
 type Watched = { kind: 'ended'; message: string } | { kind: 'pause'; message: string } | { kind: 'event'; ci?: string; feedback: string[] };
@@ -1115,7 +1127,7 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
       ...convo.map((c) => ({ c, who: `${c.user?.login}` })),
     ].filter(({ c }) => (c.user?.login === viewer ? /^\s*\/superpipe\b/.test(c.body ?? '') : hasRole(c)) && !watch.seen?.includes(c.node_id));
 
-    const checks: Check[] = (pr.statusCheckRollup ?? []).map(checkOf);
+    const checks = newestChecks(pr.statusCheckRollup ?? []);
     const failed = checks.filter((c) => c.failed);
     // All of them, so one visit answers every failure of this push. Comments don't wait for CI.
     const ciFailed = failed.length > 0 && !checks.some((c) => c.pending);

@@ -20,7 +20,7 @@ if (a[0] === 'pr' && a[1] === 'view') {
   const n = (V.views[head] = (V.views[head] ?? 0) + 1); const h = V.heads.indexOf(head) + 1; V.reads++;
   V.h = h; V.n = n; // for the comment lists the driver reads next
   fs.writeFileSync(f + '.tmp', JSON.stringify(V)); fs.renameSync(f + '.tmp', f); // steer can kill this mid-write
-  const test = (conclusion) => ({ __typename: 'CheckRun', name: 'test (ubuntu)', workflowName: 'CI', status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion: conclusion ?? '', detailsUrl: 'https://example.test/runs/1' });
+  const test = (conclusion, at = '09:00') => ({ __typename: 'CheckRun', name: 'test (ubuntu)', workflowName: 'CI', status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion: conclusion ?? '', startedAt: `2026-12-01T${at}:00Z`, detailsUrl: 'https://example.test/runs/1' });
   const lint = (state) => ({ __typename: 'StatusContext', context: 'lint', state, targetUrl: 'https://example.test/lint' });
   const docs = { __typename: 'CheckRun', name: 'docs', workflowName: 'Docs', status: 'COMPLETED', conclusion: 'CANCELLED', detailsUrl: 'https://example.test/docs' };
   const pr = (o) => say(JSON.stringify({ state: 'OPEN', url, number: 1, headRefOid: head, statusCheckRollup: [], ...o }));
@@ -70,13 +70,13 @@ if (a[0] === 'pr' && a[1] === 'view') {
   if (M === 'steward-idle' && V.reads === 2) process.stdout.write('! gh: something to warn about\n');
   if (M === 'steward-idle') pr(V.reads === 1 ? { headRefOid: 'dead'.repeat(10) } : { statusCheckRollup: [test('SUCCESS'), lint('SUCCESS')] });
   // steward: on ship's head, lint fails while the test job is still running, then that fails too. A cancelled docs
-  // job isn't a failure. The steward's fix is reported late at first, as GitHub can lag a push, then passes, then
-  // the PR merges.
+  // job isn't a failure. The steward's fix is reported late at first, as GitHub can lag a push, then passes on a second
+  // run of the test job, listed before the run it replaced, then the PR merges.
   const failing = [test('FAILURE'), lint('FAILURE'), docs];
   if (h === 1) pr({ statusCheckRollup: n === 1 ? [test(), lint('FAILURE'), docs] : failing });
   if (n === 1) pr({ headRefOid: V.heads[0], statusCheckRollup: failing });
   if (n === 2) pr({ statusCheckRollup: [test(), lint('SUCCESS')] });
-  if (n === 3) pr({ statusCheckRollup: [test('SUCCESS'), lint('SUCCESS')] });
+  if (n === 3) pr({ statusCheckRollup: [test('SUCCESS', '09:30'), test('FAILURE'), test('SKIPPED', '09:45'), lint('SUCCESS')] });
   pr({ state: 'MERGED' });
 }
 if (a[0] === 'api' && a[1] === 'user') say(JSON.stringify({ login: 'me' }));

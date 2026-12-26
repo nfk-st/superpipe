@@ -512,7 +512,7 @@ case "${FAKE_MODE:-}" in
     pipeline resume $ID 2>&1 | tee -a $T/resume.log
     expect 'the resume gave the steward one more visit on that head' visit_has 'steward-author-0 #3' 'CI failed on the PR'
     expect 'and the driver pushed its fix to the PR' test "$(git -C $T/origin.git rev-parse refs/heads/$BR)" = "$(git -C $WT rev-parse HEAD)" -a -n "$(git -C $WT log -1 --format=%s | grep '^fix: steward')"
-    expect 'GitHub reporting the old head for a moment, then pending and passing CI, started no more visits' test "$(cat $FAKE_ROOT/count-steward-author-0)" = 3
+    expect 'GitHub reporting the old head for a moment, then pending CI, then a pass beside the failed run it replaced, started no more visits' test "$(cat $FAKE_ROOT/count-steward-author-0)" = 3
     expect 'the merged PR ended the run' grep -q '"msg":"PR merged: https://example.test/pr/1"' $R/log.jsonl ;;
   steward-comments)
     expect "the steward's first visit came while the test job still ran, with the new comments on the PR" section_has 'steward-author-0 #1' 'Address this first' 'New comments on PR #1.'

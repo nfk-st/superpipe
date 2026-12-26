@@ -302,7 +302,7 @@ A plain `resume` after any pause but an approval runs the stage again from where
 
 The last stage watches the run's PR, every `watchSec` seconds, until it merges or closes. Each of these is one visit for its author, and a visit's work is pushed to the PR:
 
-- **CI fails** on the head the run pushed, once every check has finished. A visit answers every failure of that push. If the visit leaves the head unchanged and CI still fails, the run pauses instead.
+- **CI fails** on the head the run pushed, once every check has finished. Only the newest run of each check counts. A visit answers every failure of that push. If the visit leaves the head unchanged and CI still fails, the run pauses instead.
 - **Someone with a role on the repo comments,** or a bot does, in a review, inline or in the conversation. The role is GitHub's: owner, member or collaborator. Anyone can comment on a public repo's PR, and the author runs with permission prompts off, so the driver skips everyone else. To pass on a stranger's comment, quote it in a `/superpipe` comment of your own. Each comment is handed to one visit. The author fixes the code where the comment is right, and otherwise replies on the PR to say why. Its prompt allows replying, and nothing else, on GitHub.
 - **The base branch moves.** The driver rebases the branch onto it, keeping the history linear, and runs the green gate before the push. A gate that fails is a visit. So is a rebase that conflicts: the author resolves each conflicting commit in turn, editing only the conflicted files, and the driver continues the rebase after each.
 
