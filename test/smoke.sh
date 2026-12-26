@@ -244,6 +244,9 @@ fi
 case "${FAKE_MODE:-}" in interactive*)
   jq '.stages = [{ "id": "grill", "author": { "agent": "claude" }, "interactive": true }] + .stages' $T/run/templates/smoke.json > $T/smoke.json && mv $T/smoke.json $T/run/templates/smoke.json
 esac
+if [ "${FAKE_MODE:-}" = interactive-silent ]; then # every wait for its human runs this long
+  jq '.limits.humanWaitSec = 3' $T/run/config.json > $T/config-silent.json && mv $T/config-silent.json $T/run/config.json
+fi
 if [ "${FAKE_MODE:-}" = cap ]; then
   jq '.limits.maxTransitions = 6' $T/run/config.json > $T/config-cap.json && mv $T/config-cap.json $T/run/config.json
 fi
@@ -417,7 +420,8 @@ if [ "${FAKE_MODE:-}" = noverdict ]; then
   finish
 fi
 if [ "${FAKE_MODE:-}" = interactive-silent ]; then
-  expect 'a human who never answered grill paused the run there' jq -e '.current == "grill" and .status == "paused" and (.pause.message | contains("with no answer"))' $R/state.json
+  expect 'a human who never answered grill paused the run there' jq -e '.current == "grill" and .status == "paused" and (.pause.message | contains("waited for input for 3s with no answer"))' $R/state.json
+  expect 'after a wait that failed early was tried again' test "$(grep -c 'agents wait failed while claude waits for you; trying again' $R/log.jsonl)" = 1
   expect 'rather than relaunching it, which would start the talk over' test "$(cat $FAKE_ROOT/count-grill-author-0)" = 1
   finish
 fi
@@ -609,6 +613,7 @@ case "${FAKE_MODE:-}" in
     expect 'its context lifted contract rule 5' section_has 'grill-author-0 #1' 'The human is at your terminal' "contract rule 5 doesn't apply"
     expect 'nobody nudged it while it waited for the human' lacks grep -q 'verdict-grill-author.json' $FAKE_ROOT/sent.log
     expect 'so it ran once' test "$(cat $FAKE_ROOT/count-grill-author-0)" = 1
+    if [ -z "$FAKE_NO_WAIT" ]; then expect 'though a wait for the human failed' grep -q 'agents wait failed while claude waits for you; trying again' $R/log.jsonl; fi
     expect "the brief grill wrote replaced the run's, for spec's author" section_has 'spec-author-0 #1' 'Brief' 'Negative numbers are an error.'
     expect 'and the last stage' section_has 'ship-author-0 #1' 'Brief' 'Negative numbers are an error.'
     expect 'the driver said so' grep -q '"msg":"took the brief grill wrote"' $R/log.jsonl

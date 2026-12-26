@@ -50,6 +50,8 @@ export interface SuperviseOpts {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Between looks at a polled agent, and before a failed `agents wait` is tried again. */
+const POLL_MS = Number(process.env.PIPELINE_POLL_MS ?? 5000);
 
 /**
  * The agent CLIs' own words for a spent quota or a lost login: retrying is pointless until a human sorts out the account.
@@ -129,7 +131,6 @@ const screenOf = (o: SuperviseOpts) => sup.terminalsRead(o.workspaceId, o.termin
 // ──────────────── polling (CLI 1.37, or an agent with no state hooks) ────────────────
 
 async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
-  const POLL_MS = Number(process.env.PIPELINE_POLL_MS ?? 5000);
   // With no state to tell the agent's time from the human's, an interactive agent gets both budgets at once.
   const deadline = Date.now() + (o.timeoutSec + (o.interactive ? o.humanWaitSec : 0)) * 1000;
   let nudged = false, invalidNudged = false;
@@ -186,6 +187,28 @@ async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
 
 // ───────────────────────── agents wait (newer CLI) ─────────────────────────
 
+const waitKeepsFailing = (stderr: string): AgentResult => ({ kind: 'fail', reason: `paradev agents wait keeps failing: ${stderr.trim().slice(0, 300)}` });
+
+/**
+ * Waits until an agent that stopped for the human works again or has written its verdict. Otherwise returns why not.
+ * Only a wait that ran its full time means no answer: sooner, the agent has exited or the call itself failed.
+ */
+async function waitForHuman(o: SuperviseOpts): Promise<AgentResult | undefined> {
+  const until = Date.now() + o.humanWaitSec * 1000;
+  for (let failures = 0; ;) {
+    // Not `settled`, which returns at once while the agent is blocked.
+    const w = await sup.agentsWait(o.workspaceId, o.terminalId, { until: 'working', timeoutSec: (until - Date.now()) / 1000 });
+    if (w.ok || existsSync(o.verdictAbs)) return;
+    // A second early, since agentsWait rounds its timeout down to whole seconds.
+    if (Date.now() >= until - 1000) return { kind: 'fail', reason: `${o.label} waited for input for ${o.humanWaitSec}s with no answer` };
+    const ex = await sup.agentsExplain(o.workspaceId, o.terminalId).catch(() => null);
+    if (ex?.state === 'exited') return failFrom(o, `exited while it waited for input (${ex.because})`, await screenOf(o));
+    if (++failures > 5) return waitKeepsFailing(w.stderr);
+    await o.log(`paradev agents wait failed while ${o.label} waits for you; trying again`);
+    await sleep(POLL_MS);
+  }
+}
+
 async function byWait(o: SuperviseOpts): Promise<AgentResult> {
   let deadline = Date.now() + o.timeoutSec * 1000;
   let nudged = false, invalidNudged = false, flaky = 0;
@@ -212,8 +235,8 @@ async function byWait(o: SuperviseOpts): Promise<AgentResult> {
         const why = ex?.state === 'none' ? ` Paradev never received a state hook from it (${ex.because}).` : '';
         return failFrom(o, `ran past its ${o.timeoutSec}s limit without writing a verdict.${why}`, await screenOf(o));
       }
-      if (++flaky > 5) return { kind: 'fail', reason: `paradev agents wait keeps failing: ${w.stderr.trim().slice(0, 300)}` };
-      await sleep(5000);
+      if (++flaky > 5) return waitKeepsFailing(w.stderr);
+      await sleep(POLL_MS);
       continue;
     }
     flaky = 0;
@@ -222,13 +245,9 @@ async function byWait(o: SuperviseOpts): Promise<AgentResult> {
     if (w.state === 'blocked' || (o.interactive && w.state === 'idle')) {
       if (!o.interactive) await o.onBlocked();
       const t0 = Date.now();
-      // `settled` returns at once while blocked, so wait for it to resume working instead.
-      const resumed = await sup.agentsWait(o.workspaceId, o.terminalId, { until: 'working', timeoutSec: o.humanWaitSec });
+      const gaveUp = await waitForHuman(o);
+      if (gaveUp) return o.interactive ? noAnswer(gaveUp) : gaveUp;
       deadline += Date.now() - t0;
-      if (!resumed.ok && !existsSync(o.verdictAbs)) {
-        const r: AgentResult = { kind: 'fail', reason: `${o.label} waited for input for ${o.humanWaitSec}s with no answer` };
-        return o.interactive ? noAnswer(r) : r;
-      }
       continue;
     }
 

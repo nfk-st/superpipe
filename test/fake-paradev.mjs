@@ -11,9 +11,13 @@ const termFile = (id) => path.join(ROOT, `term-${id}.json`);
 // interactive: grill asks its question and stops. The human answers after six of the driver's checks on it, by
 // `terminals list` when it polls and `agents wait` when it waits, and grill then writes the brief and its verdict.
 const asked = path.join(ROOT, 'grill-asked.json');
+// The first wait for them fails at once, as when Paradev restarts, which mustn't read as no answer.
+const forHuman = fs.existsSync(asked) && c1 === 'agents' && c2 === 'wait' && flag('until') === 'working';
+const hiccup = path.join(ROOT, 'wait-hiccup');
+if (forHuman && !fs.existsSync(hiccup)) { fs.writeFileSync(hiccup, ''); process.stderr.write('fake: host service unavailable'); process.exit(1); }
 // interactive-silent: the human never answers, so every wait for them times out.
 if (fs.existsSync(asked) && process.env.FAKE_MODE === 'interactive-silent') {
-  if (c1 === 'agents' && c2 === 'wait' && flag('until') === 'working') { process.stderr.write('fake: no answer before --timeout'); process.exit(1); }
+  if (forHuman) { execFileSync('sleep', [flag('timeout')]); process.stderr.write('fake: no answer before --timeout'); process.exit(1); }
 } else if (fs.existsSync(asked) && ((c1 === 'terminals' && c2 === 'list') || (c1 === 'agents' && c2 === 'wait'))) {
   const q = JSON.parse(fs.readFileSync(asked));
   if (++q.checks < 6) fs.writeFileSync(asked, JSON.stringify(q));
