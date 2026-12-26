@@ -131,10 +131,10 @@ async function checkAgentTrust(repo: string, cfg: Config) {
     if (!agents.has(agent)) continue;
     // No file means the tool has never trusted any repo here, or isn't installed: either way its first stage would hang or fail.
     if (!existsSync(t.file)) {
-      throw new Error(`The lineup uses ${t.name}, and ${t.file} doesn't exist, so it has never trusted a repo on this machine. Run \`${agent}\` in ${real} once and accept the prompt, or set ${t.env} if your ${t.name} config lives elsewhere, then start again.`);
+      throw new Error(`The lineup uses ${t.name}, and ${t.file} doesn't exist, so it has never trusted a repo on this machine. Run \`${agent}\` in ${real} once and accept the prompt, or set ${t.env} if your ${t.name} config lives elsewhere, then try again.`);
     }
     if (!t.trusted(await readFile(t.file, 'utf8'), real)) {
-      throw new Error(`${t.name} hasn't trusted ${real}, so its first stage would sit on a trust prompt with nothing reporting it. Run \`${agent}\` in ${real} once, accept the prompt, then start again.`);
+      throw new Error(`${t.name} hasn't trusted ${real}, so its first stage would sit on a trust prompt with nothing reporting it. Run \`${agent}\` in ${real} once, accept the prompt, then try again.`);
     }
   }
 }
@@ -174,7 +174,7 @@ const MODELS: Record<string, { cmd: string[]; timeoutMs: number; parse: (out: st
       }
       return [...efforts].map(([slug, e]) => ({ slug, efforts: e, shown: true }));
     },
-    refuse: 'A logged-out agy can\'t list its models, or run a stage. Run `agy login`, then start again.',
+    refuse: 'A logged-out agy can\'t list its models, or run a stage. Run `agy login`, then try again.',
   },
 };
 
@@ -332,6 +332,10 @@ async function resume(id: string, o: { approve?: boolean; note?: string; goto?: 
   const now = await driverCommit();
   if (!st.setupDone) {
     checkPrompts(cfg);
+    // The lineup may not be the one start checked.
+    warnSameModel(cfg);
+    await checkAgentTrust(st.repo, cfg);
+    await checkModels(cfg);
     st.driverCommit = now;
     // No stage has run, and the re-resolved template may start with a different one.
     st.current = cfg.stages[0].id;

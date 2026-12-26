@@ -334,7 +334,7 @@ expect 'and where it has no settings file at all' refused 'has never trusted a r
 expect "and with a model agy doesn't list" refused "review's reviewer asks agy for model \"gemini-4-nope\", which \`agy models\` doesn't list. It lists: gemini-4-neon, claude-sonnet-4-6." using run-agy-badmodel start --slug demo --brief $T/brief.md --repo $REPO
 expect "or an effort that model doesn't take, read from the ids' suffixes" refused "review's reviewer asks agy:gemini-4-neon for effort \"max\", which it doesn't take. It takes: low, xhigh." using run-agy-badeffort start --slug demo --brief $T/brief.md --repo $REPO
 expect 'or any effort on a model listed without one' refused 'It takes: none.' using run-agy-noeffort start --slug demo --brief $T/brief.md --repo $REPO
-expect "and where agy can't list its models, as when logged out, rather than only warning" refused 'Run `agy login`, then start again.' agy_logged_out start --slug demo --brief $T/brief.md --repo $REPO
+expect "and where agy can't list its models, as when logged out, rather than only warning" refused 'Run `agy login`, then try again.' agy_logged_out start --slug demo --brief $T/brief.md --repo $REPO
 expect 'a malformed --branch is refused' refused "isn't a valid git branch name" pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch 'feat/..demo'
 expect 'and so is a slug whose branch gh would read as a PR number' refused 'would take a branch called 142 for pull request 142' pipeline start --slug 142 --brief $T/brief.md --repo $REPO
 expect 'or a --branch it would' refused 'would take a branch called #142 for pull request 142' pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch '#142'
@@ -413,6 +413,11 @@ kill $LIVE; rm $R/driver.pid
 if [ "${FAKE_MODE:-}" = faults ]; then
   expect 'a failing setup paused the run before any stage ran' jq -e '.status == "paused" and .setupDone == false and (.pause.message | startswith("Setup"))' $R/state.json
   expect 'and notified the human' grep -qx 'demo: needs you' $FAKE_ROOT/notify.log
+  # The lineup can change until setup succeeds, so a resume checks it as start does.
+  expect 'resuming it is refused where the lineup has an agent the repo has not trusted' refused "Codex hasn't trusted" codex_untrusted resume $ID
+  jq 'del(.models[0])' $FAKE_CODEX_MODELS > $T/codex-fewer.json
+  fewer_models() { FAKE_CODEX_MODELS=$T/codex-fewer.json pipeline "$@"; }
+  expect "or asks for a model its agent doesn't list" refused "tests's author asks codex for model \"gpt-6-sol\", which \`codex debug models\` doesn't list" fewer_models resume $ID
   # Fixed while the run waits. It must apply, since no stage has run under the old profile.
   jq '.commands.checks += ["test -d node_modules"]' $T/run/repos/widget.json > $T/widget.json && mv $T/widget.json $T/run/repos/widget.json
   pipeline resume $ID > $T/resume-setup.log 2>&1 || true # spec's reviewer kills this driver
