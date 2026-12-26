@@ -162,13 +162,15 @@ expect 'and so is a path the profile has no name for' refused 'uses {paths.tset}
 #   is sent on to tests. Each is resumed. Then a second run whose failed setup is fixed by renaming its first stage.
 # FAKE_MODE=authorrevert: tests has approveRevert. Implement's author reverts to tests with a draft, which waits for
 #   approval; review's revert waits too, and the human sends that one to implement instead.
-# FAKE_MODE=reviewfail: the tests reviewer blocks after review's revert; resumed, a reviewer commits behind the
+# FAKE_MODE=reviewfail: spec's reviewer dies on a quota twice. A plain resume mustn't pay for spec's author again, and
+#   one with a note must. The tests reviewer blocks after review's revert; resumed, a reviewer commits behind the
 #   driver's back.
 # FAKE_MODE=greentests: tests that pass with no implementation, which the red gate must refuse. The human sends the run
 #   on to implement anyway.
 # FAKE_MODE=flaky: the test command fails once where it should pass; the green gate's re-run must absorb it.
 # FAKE_MODE=hang: a test command that never ends, in a process its shell started. The limit, two seconds here, must end
-#   it, and the red gate must not take that for failing tests. Then the driver alone is interrupted while it runs.
+#   it, and the red gate must not take that for failing tests. Then the driver alone is interrupted while it runs, and
+#   the resume goes on from the gate.
 # FAKE_MODE=rewrites: a check that passes but edits a tracked file, as a formatter would, which the green gate must refuse.
 # FAKE_MODE=specrevise: spec's reviewer asks for three revisions, and the first revision also edits outside spec's
 #   paths, so its retry must still carry the round's reason. The person's Claude settings are unreadable when the
@@ -255,7 +257,7 @@ TESTCMD='sh tests/add.test.sh'
 if [ "${FAKE_MODE:-}" = flaky ]; then TESTCMD="sh tests/add.test.sh && { [ -e $T/flaked ] || { touch $T/flaked; exit 1; }; }"; fi
 if [ "${FAKE_MODE:-}" = hang ]; then
   echo "echo \$\$ >> $T/hung-pids; exec sleep 97" > $T/hang.sh
-  TESTCMD="sh $T/hang.sh & wait"; export PIPELINE_COMMAND_LIMIT_MS=2000
+  TESTCMD="if [ -e $T/unhung ]; then sh tests/add.test.sh; else sh $T/hang.sh & wait; fi"; export PIPELINE_COMMAND_LIMIT_MS=2000
 fi
 # Once main has src/needs-fix, add.sh must change to pass.
 if [ "${FAKE_MODE:-}" = steward-rebase ]; then TESTCMD='sh tests/add.test.sh && { [ ! -e src/needs-fix ] || grep -q fixed src/add.sh; }'; fi
@@ -375,6 +377,8 @@ visit_has() { awk -v h="===== $1" '$0 == h { f = 1; next } /^===== / { f = 0 } f
 # Like visit_has, but only within one "## " section of that visit's context.
 section_has() { awk -v h="===== $1" -v s="## $2" '$0 == h { f = 1; next } /^===== / { f = 0 } f && /^## / { in_s = ($0 == s); next } f && in_s' "$C" | grep -qF -- "$3"; }
 lacks() { ! "$@"; }
+# Each agent a stage launched, in order: launches <stage>
+launches() { jq -r --arg s "$1" 'select(.stage == $s) | .msg | select(startswith("launched ")) | ltrimstr("launched ")' $R/log.jsonl; }
 finish() { echo "$fails failed"; [ "$fails" = 0 ]; exit 0; }
 DRAFT='echo $(($1 + $2))'
 
@@ -405,14 +409,23 @@ if [ "${FAKE_MODE:-}" = faults ]; then
   expect 'and so are its deny rules, recorded in the run for the resume to take back' jq -e '.claudeDeny.added | length == 5' $R/state.json
   expect 'status says no driver is running it' grep -q 'no driver is running it' <(pipeline status $ID)
   pipeline resume $ID 2>&1 | tee $T/resume-kill.log
-  expect "the next resume reset the reviewer's edit before spec's author ran again" test ! -e $FAKE_ROOT/found-spec-author-0-3.interrupted
+  expect "the next resume went back to spec's reviewer, not its author, who had finished" \
+    test "$(launches spec | paste -sd '|' -)" = 'author claude|author claude|reviewer claude|reviewer claude|author claude'
+  expect "and reset the dead reviewer's edit first" test ! -e $FAKE_ROOT/found-spec-author-0-3.interrupted
   expect 'saying why' grep -q "reset to the author's commit" $R/log.jsonl
   expect 'and closed the terminal the dead driver left open' test -n "$LEFT" -a -e "$FAKE_ROOT/closed-$LEFT"
-  expect "spec's author was told its work is kept" section_has 'spec-author-0 #3' 'Address this first' 'The driver was interrupted'
+  expect "spec's author ran again only for what the reviewer then asked" section_has 'spec-author-0 #3' 'Address this first' 'Round 1: AC-1 must cover negative numbers.'
   expect "an author who blocked mid-revision paused the run at spec" jq -e '.current == "spec" and .status == "paused" and (.pause.message | contains("Should negatives wrap or error?"))' $R/state.json
   pipeline resume $ID 2>&1 | tee -a $T/resume-kill.log
-  expect "the resumed author still had the revision round's demand" section_has 'spec-author-0 #5' 'Address this first' 'Round 1: AC-1 must cover negative numbers.'
-  expect 'alongside why it stopped' section_has 'spec-author-0 #5' 'Address this first' 'Should negatives wrap or error?'
+  expect "the resumed author still had the revision round's demand" section_has 'spec-author-0 #4' 'Address this first' 'Round 1: AC-1 must cover negative numbers.'
+  expect 'alongside why it stopped' section_has 'spec-author-0 #4' 'Address this first' 'Should negatives wrap or error?'
+fi
+if [ "${FAKE_MODE:-}" = reviewfail ]; then
+  expect "a quota error in spec's reviewer paused the run at spec" jq -e '.current == "spec" and .status == "paused" and (.pause.message | startswith("Reviewer(s) failed") and contains("not retried"))' $R/state.json
+  pipeline resume $ID > $T/resume-quota.log 2>&1
+  expect "the resume launched the reviewer again, and not spec's author, who had finished" test "$(launches spec | paste -sd '|' -)" = 'author claude|reviewer claude|reviewer claude'
+  pipeline resume $ID --note 'cover overflow' >> $T/resume-quota.log 2>&1
+  expect 'but a resume with a note gave the author a turn first, to take it in' test "$(launches spec | paste -sd '|' -)" = 'author claude|reviewer claude|reviewer claude|author claude|reviewer claude'
 fi
 if [ "${FAKE_MODE:-}" = noverdict ]; then
   expect "billing, 401 and quota words on the idle author's screen were retried, not fatal" jq -e '.current == "spec" and .status == "paused" and (.pause.message | startswith("spec failed 3 attempts"))' $R/state.json
@@ -729,6 +742,10 @@ case "${FAKE_MODE:-}" in
     expect 'a resumed driver was running the suite again' kill -0 "$(tail -n 1 $T/hung-pids)"
     kill -INT "$(cat $R/driver.pid)"; wait $DRIVER || true
     expect 'and a signal to that driver alone stopped the suite too' none_left
+    touch $T/unhung
+    PIPELINE_COMMAND_LIMIT_MS=60000 pipeline resume $ID > $T/resume-unhung.log 2>&1 || true
+    expect "the next resume ran the gate again without paying for a fifth turn of tests' author, and went on to its reviewer" \
+      test "$(launches tests | head -n 5 | paste -sd '|' -)" = 'author codex:gpt-6-sol|author codex:gpt-6-sol|author codex:gpt-6-sol|author codex:gpt-6-sol|reviewer glm'
     finish ;;
   rewrites)
     expect 'a check that edits a tracked file fails the green gate, though it passed' paused_at implement
@@ -787,7 +804,7 @@ HUMAN='chore: edits made while the run was paused' # the spec edit at the approv
 case "${FAKE_MODE:-}" in
   specrevise) SUBJECTS="docs: spec-author-0 visit 5|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;;
   badrevert) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|test: tests-author-0 visit 3|feat: implement-author-0 visit 2|chore: ship-author-0 visit 1" ;;
-  reviewfail) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 4|chore: ship-author-0 visit 1" ;;
+  reviewfail) SUBJECTS="docs: spec-author-0 visit 2|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 4|chore: ship-author-0 visit 1" ;;
   interrupt) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 3|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;;
   route) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|chore: ship-author-0 visit 1" ;; # tests' third visit changed nothing
   ship) SUBJECTS="docs: spec add.sh|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 3" ;; # the spec author's own subject

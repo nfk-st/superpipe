@@ -168,6 +168,8 @@ export interface RunState {
   authorCommit?: string;
   /** An author turn has started and its work isn't committed yet. A resume commits it first. */
   turnOpen?: boolean;
+  /** This visit's author advanced, with its work at `commit`, so a resume that finds nothing new goes straight to the checks and reviewers. */
+  authored?: { commit: string; summary: string };
   /** Why the run went back. Shown at every stage from `target` on, until `from` advances again. */
   revisit?: { target: string; from: string; reasons: string[] };
   /** HEAD when each stage was last entered. Each visit's work is squashed onto it. */

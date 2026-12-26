@@ -296,6 +296,8 @@ The run pauses, with a desktop notification, when:
 
 A plain `resume` after any pause but an approval runs the stage again from where it stopped, with a fresh budget of attempts. A steward paused while watching goes back to watching.
 
+**An author that had finished isn't launched again.** If the stage stopped during its checks or its reviewers, such as on a reviewer's quota, the resume goes on from the checks. The author does go again if a reviewer asked for changes or was blocked, or if you resume with a `--note` or changed the worktree.
+
 ## The steward
 
 The last stage watches the run's PR, every `watchSec` seconds, until it merges or closes. Each of these is one visit for its author, and a visit's work is pushed to the PR:

@@ -534,36 +534,45 @@ async function settleTurn(st: RunState, cfg: Config, stage: StageConfig, v: Verd
 const undoneNote = (files: string[]) =>
   `Your edits to ${files.map((f) => `\`${f}\``).join(', ')} were undone, because they're outside this stage's writable paths. The rest of your work is kept, committed at HEAD. If one of those files genuinely has to change, return a revert verdict targeting the stage that owns it.`;
 
+/** One author turn, settled. An outcome is why the stage can't go on to its checks. With none, `st.authored` is set. */
+async function authorTurn(st: RunState, cfg: Config, stage: StageConfig, author: AgentSpec): Promise<Outcome | undefined> {
+  await writeContext(st, cfg, stage, 'author');
+  // On record before the launch: if the driver dies or its commit fails before the turn is settled, a resume settles it.
+  st.turnOpen = true;
+  await save(st);
+  const r = await whileAgentsRun(st, () => runAgent(st, cfg, stage, 'author', author, 0));
+  const outside = await settleTurn(st, cfg, stage, r.kind === 'verdict' ? r.verdict : undefined);
+  delete st.turnOpen;
+  if (r.kind === 'verdict' && r.verdict.verdict === 'advance' && !outside.length) st.authored = { commit: await g.head(st.dir), summary: r.verdict.summary };
+  await save(st);
+  if (r.kind === 'fail') {
+    const reason = outside.length ? `${r.reason}\n\n${undoneNote(outside)}` : r.reason;
+    return r.fatal ? { kind: 'escalate', reason } : { kind: 'retry', reason };
+  }
+  const v = r.verdict;
+  await log(st, `author verdict: ${v.verdict}${v.target ? ` → ${v.target}` : ''}`, { verdict: v });
+  if (v.verdict === 'blocked') return { kind: 'escalate', reason: `${labelOf(author)} is blocked: ${v.reason}` };
+  if (v.verdict === 'revert') return { kind: 'revert', target: v.target!, reason: v.reason };
+  if (outside.length) return { kind: 'retry', reason: undoneNote(outside) };
+}
+
 async function runStage(st: RunState, cfg: Config, stage: StageConfig): Promise<Outcome> {
   if (st.watch?.rebasing) return resolveConflicts(st, cfg, stage);
   let authorSummary: string | undefined;
   let suite: string | undefined;
 
   if (stage.author) {
-    await writeContext(st, cfg, stage, 'author');
-    // On record before the launch: if the driver dies or its commit fails before the turn is settled, a resume settles it.
-    st.turnOpen = true;
-    await save(st);
-    const author = stage.author;
-    const r = await whileAgentsRun(st, () => runAgent(st, cfg, stage, 'author', author, 0));
-    const outside = await settleTurn(st, cfg, stage, r.kind === 'verdict' ? r.verdict : undefined);
-    delete st.turnOpen;
-    await save(st);
-    if (r.kind === 'fail') {
-      const reason = outside.length ? `${r.reason}\n\n${undoneNote(outside)}` : r.reason;
-      return r.fatal ? { kind: 'escalate', reason } : { kind: 'retry', reason };
+    if (st.authored) await log(st, `${stage.id}'s author had already finished, so the stage goes on from its checks`);
+    else {
+      const stopped = await authorTurn(st, cfg, stage, stage.author);
+      if (stopped) return stopped;
     }
-    const v = r.verdict;
-    await log(st, `author verdict: ${v.verdict}${v.target ? ` → ${v.target}` : ''}`, { verdict: v });
-    if (v.verdict === 'blocked') return { kind: 'escalate', reason: `${labelOf(stage.author)} is blocked: ${v.reason}` };
-    if (v.verdict === 'revert') return { kind: 'revert', target: v.target!, reason: v.reason };
-    if (outside.length) return { kind: 'retry', reason: undoneNote(outside) };
+    authorSummary = st.authored!.summary;
     const checks = await runCommands(st, stage, (stage.checks ?? []).map((c) => c.replaceAll('{slug}', st.slug)));
     if (!checks.ok) return { kind: 'retry', reason: checks.reason };
     const gate = await runGate(st, cfg, stage);
     if (!gate.ok) return { kind: 'retry', reason: gate.reason };
     suite = gate.report;
-    authorSummary = v.summary;
   } else {
     // A review-only stage: don't spend reviewer time on a tree that's already red.
     const gate = await runGate(st, cfg, stage);
@@ -593,6 +602,8 @@ async function runStage(st: RunState, cfg: Config, stage: StageConfig): Promise<
     const v = r.verdict;
     await log(st, `reviewer ${labelOf(reviewers[i])}: ${v.verdict}${v.target ? ` → ${v.target}` : ''}`, { verdict: v });
     said.push(`${labelOf(reviewers[i])}: ${v.verdict}${v.target ? ` → ${v.target}` : ''}: ${v.reason}`);
+    // Its author has something to answer, even if another reviewer's failure is what stops the stage.
+    if (v.verdict !== 'advance') delete st.authored;
   }
   const failed = results.flatMap((r, i) => (r.kind === 'fail' ? [`${labelOf(reviewers[i])}: ${r.reason}`] : []));
   // The other reviewers' verdicts go with the failure, so the person resuming sees what they found.
@@ -636,6 +647,7 @@ async function enter(st: RunState, stage: string) {
   st.stageStart[stage] = await g.head(st.dir);
   st.attempts = 0;
   st.reviewRounds = 0;
+  delete st.authored;
   // A watch stage's visit answers one event on the PR, so arriving any other way means watching first.
   if (st.watch) delete st.watch.visiting;
   record(st, stage, 'enter', `at ${st.stageStart[stage].slice(0, 8)}`);
@@ -670,9 +682,11 @@ async function jumpTo(st: RunState, cfg: Config, target: string, reason: string,
  * dying or by failing its own commit, is settled like any other, and its author told its work is kept. Otherwise, at
  * a pause, whatever the human changed meanwhile is kept as theirs. A rebase left stopped, by a driver that died during
  * a conflict turn or by the human at a pause, is abandoned: the watch starts the next one over from the PR's head.
+ * An author that had finished goes again only if there's something new for it: a note, or a change to the tree.
  */
-async function recover(st: RunState, cfg: Config) {
+async function recover(st: RunState, cfg: Config, note?: string) {
   const stage = stageOf(cfg, st.current);
+  const midStage = st.authorCommit || st.turnOpen || st.authored;
   if (st.watch?.rebasing) await abandonRebase(st);
   else if (await g.rebasing(st.dir)) {
     await g.git(st.dir, ['rebase', '--abort']);
@@ -687,12 +701,15 @@ async function recover(st: RunState, cfg: Config) {
     await settleTurn(st, cfg, stage, undefined);
     delete st.turnOpen;
     await log(st, 'settled the author turn the last driver left open');
-  } else {
+  } else if (st.pause && st.setupDone) {
     // Not before setup has succeeded: what setup itself left untracked must still pause the run.
-    if (st.pause && st.setupDone) await keepHumanEdits(st, st.pause);
-    return;
+    await keepHumanEdits(st, st.pause);
   }
-  if (stage.author && (await g.head(st.dir)) !== st.stageStart[stage.id]) {
+  if (!midStage) return;
+  const head = await g.head(st.dir);
+  if (st.authored?.commit === head && !note && (await g.isClean(st.dir))) return;
+  delete st.authored;
+  if (stage.author && head !== st.stageStart[stage.id]) {
     st.feedback = [...st.feedback, "The driver was interrupted during this stage, and your work so far is kept. Finish it if it isn't finished."];
   }
 }
@@ -721,7 +738,7 @@ export async function resume(st: RunState, cfg: Config, o: { approve?: boolean; 
   st.activeTerminals = [];
   // A driver that died mid-launch left its deny rules behind.
   await releaseDenies(st);
-  await recover(st, cfg);
+  await recover(st, cfg, o.note);
   st.status = 'running';
   // The cap catches a loop while nobody is watching, so a human picking the run up starts a fresh count.
   st.transitions = 0;
@@ -1202,6 +1219,8 @@ export async function drive(st: RunState, cfg: Config) {
     } catch (e) {
       outcome = { kind: 'escalate', reason: `Driver error: ${(e as Error).stack ?? e}` };
     }
+    // Every other outcome is the author's to answer, or the end of its visit.
+    if (outcome.kind !== 'escalate') delete st.authored;
 
     switch (outcome.kind) {
       case 'advance':

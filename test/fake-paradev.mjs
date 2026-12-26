@@ -198,7 +198,7 @@ if (c1 === 'agents' && c2 === 'create') {
   else if (M === 'faults' && key === 'spec-reviewer-1' && k === 1) { w('src/interrupted.txt', 'a reviewer edit\n'); fs.writeFileSync(killFile, ''); }
   // faults: after the kill, a revision round whose author then blocks.
   else if (M === 'faults' && key === 'spec-reviewer-1' && k === 2) verdict('revert', { target: 'spec', reason: 'Round 1: AC-1 must cover negative numbers.' });
-  else if (M === 'faults' && key === 'spec-author-0' && k === 4) verdict('blocked', { reason: 'Should negatives wrap or error?' });
+  else if (M === 'faults' && key === 'spec-author-0' && k === 3) verdict('blocked', { reason: 'Should negatives wrap or error?' });
   // interrupt: Ctrl-C while implement's author has its draft half done, with no verdict.
   else if (M === 'interrupt' && key === 'implement-author-0' && k === 2) { w('src/add.sh', 'echo $(($1 + $2))\n'); fs.rmSync(path.join(dir, 'src/old.sh'), { force: true }); fs.writeFileSync(killFile, 'SIGINT'); }
   // faults: tests' first author writes a test, then dies on a quota error below. The test must survive.
@@ -210,6 +210,7 @@ if (c1 === 'agents' && c2 === 'create') {
     fs.writeFileSync(path.join(gitDir, 'index.lock'), '');
     verdict('advance');
   }
+  else if (M === 'reviewfail' && key === 'spec-reviewer-1' && k <= 2) { /* dies on a quota error below */ }
   else if (M === 'noverdict' && key === 'spec-author-0') { /* goes idle, never writes a verdict */ }
   else if (M === 'badrevert' && key === 'implement-author-0' && k === 1) verdict('revert', { target: 'review', reason: 'Review can sort out overflow.' }); // forward: invalid
   else if (M === 'authorrevert' && key === 'implement-author-0' && k === 2) { // a finished draft never committed, and an edit outside implement's paths
@@ -220,7 +221,7 @@ if (c1 === 'agents' && c2 === 'create') {
   else S[key]();
   const id = `t${process.pid}`;
   fs.writeFileSync(path.join(ROOT, `termkey-${id}`), key);
-  const quota = M === 'faults' && key === 'tests-author-0' && k === 1;
+  const quota = (M === 'faults' && key === 'tests-author-0' && k === 1) || (M === 'reviewfail' && key === 'spec-reviewer-1' && k <= 2);
   // A repo's own output, full of billing, 401 and quota words, which must not read as a quota or account failure.
   const idle = M === 'noverdict' && key === 'spec-author-0';
   fs.writeFileSync(termFile(id), JSON.stringify({ id, exited: quota, code: quota ? 1 : 0,
