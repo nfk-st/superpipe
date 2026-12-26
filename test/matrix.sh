@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every smoke configuration and test/profile.sh, JOBS at a time (default 8), with a pass/fail table. Exits non-zero if any fails.
+# Every smoke configuration, test/profile.sh and test/pr-reading.test.mjs, JOBS at a time (default 8), with a pass/fail table. Exits non-zero if any fails.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 CONFIGS=(
@@ -39,15 +39,20 @@ CONFIGS=(
   'steward-unmarked FAKE_MODE=steward-unmarked'
   'steward-steer FAKE_MODE=steward-steer'
   'profile'
+  'pr-reading'
 )
 
 # --one <index>: a single configuration, as the xargs below starts it.
 if [ "${1:-}" = --one ]; then
   read -r name vars <<< "${CONFIGS[$2]}"
   log=$LOGS/$name.log
-  script=smoke.sh; [ "$name" = profile ] && script=profile.sh
+  case $name in
+    profile) cmd=(bash "$HERE/profile.sh") ;;
+    pr-reading) cmd=(node --test --test-reporter=tap "$HERE/pr-reading.test.mjs") ;;
+    *) cmd=(bash "$HERE/smoke.sh") ;;
+  esac
   # shellcheck disable=SC2086 # vars is a list of NAME=value words
-  if env $vars bash "$HERE/$script" > "$log" 2>&1; then result=pass why=; else result=FAIL why=$'\n'$(grep '^FAIL' "$log" || tail -n 5 "$log"); fi
+  if env $vars "${cmd[@]}" > "$log" 2>&1; then result=pass why=; else result=FAIL why=$'\n'$(grep -E '^(FAIL|not ok)' "$log" || tail -n 5 "$log"); fi
   printf '%-18s %s  %3s ok%s\n' "$name" "$result" "$(grep -c '^ok' "$log")" "$why"
   exit
 fi

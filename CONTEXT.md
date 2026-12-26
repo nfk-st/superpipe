@@ -48,6 +48,10 @@ _Avoid_: gate, approval gate
 A template's last stage when it watches the run's PR, acting on each event until the PR merges or closes. The shipped template's is the steward.
 _Avoid_: babysitter, monitor
 
+**Reading**:
+One look at the run's PR during a watch: its checks, reviews and comments. It calls for a visit, a pause or nothing.
+_Avoid_: poll, scan
+
 **Visit**:
 One pass of the run through a stage, from entering it until it leaves. Its work is one commit.
 _Avoid_: iteration, round

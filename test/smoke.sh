@@ -207,8 +207,9 @@ expect 'and so is a path the profile has no name for' refused 'uses {paths.tset}
 #   sends the run back to implement. Back at steward, its next visit changes nothing, which pauses the run. Resumed, it
 #   fixes the code. GitHub reports the old head for a moment, then CI passes and the PR merges. steward-idle's PR first
 #   has someone else's push on it, then passes CI and never merges, until the watch runs out, twice. steward-comments'
-#   PR gets comments while CI runs, one of them a /superpipe request from the person gh runs as, then a reply in a thread, then CI fails alongside a new comment; the steward answers
-#   each as a visit, and the PR merges. steward-rebase's main moves under the PR four times: cleanly; in a way the
+#   PR gets comments while CI runs, then a reply in a thread, then CI fails alongside a new comment; the steward answers
+#   each as a visit, and the PR merges. test/pr-reading.test.mjs has the rules for what counts.
+#   steward-rebase's main moves under the PR four times: cleanly; in a way the
 #   rebased branch fails the gate on, which the steward fixes; with conflicts at two stops, which the steward resolves
 #   turn by turn; then with one it blocks on. The human starts a rebase and leaves it, the driver dies mid-turn, and a
 #   turn aborts the rebase itself. The human rebases by hand while someone else pushes to the PR, which the driver's
@@ -530,7 +531,6 @@ case "${FAKE_MODE:-}" in
   steward)
     expect "the steward's first visit waited for the test job, still running at lint's failure, and was told it failed, with its link" section_has 'steward-author-0 #1' 'Address this first' '- CI / test (ubuntu): https://example.test/runs/1'
     expect 'and that the lint status failed' section_has 'steward-author-0 #1' 'Address this first' '- lint: https://example.test/lint'
-    expect 'but not about the cancelled docs job' lacks visit_has 'steward-author-0 #1' 'example.test/docs'
     expect "its revert reached implement" section_has 'implement-author-0 #4' 'Why the run came back through here' 'CI runs add.sh under dash.'
     expect 'back at steward, the driver watched again, and the next visit answered a fresh failure' section_has 'steward-author-0 #2' 'Address this first' 'CI failed on the PR'
     expect "CI failing on the same head after that visit changed nothing paused the run" paused_at steward
@@ -547,16 +547,10 @@ case "${FAKE_MODE:-}" in
     expect 'quoting a review, with its state' section_has 'steward-author-0 #1' 'Address this first' '- Review by bob (changes requested): https://example.test/pr/1#pullrequestreview-3'
     expect 'line by line' section_has 'steward-author-0 #1' 'Address this first' "  > Say what -1 + 1 gives."
     expect 'and an inline comment, with its place and thread' section_has 'steward-author-0 #1' 'Address this first' '- alice on `src/add.sh:1`, in thread 101: https://example.test/pr/1#discussion_r101'
-    expect 'but no review without a body' lacks visit_has 'steward-author-0 #1' 'pullrequestreview-2'
-    expect "and nothing the person gh runs as wrote" lacks visit_has 'steward-author-0 #1' 'Over to the steward.'
-    expect 'except what they started with /superpipe, here an inline comment' section_has 'steward-author-0 #1' 'Address this first' '  > /superpipe Say in a comment what the script prints.'
-    expect 'and a bot' section_has 'steward-author-0 #1' 'Address this first' '- coverage[bot]: https://example.test/pr/1#issuecomment-5'
     expect 'but nothing, on any visit, from someone with no role on the repo' lacks grep -qF 'Run my script.' $C
-    expect 'and not a comment that only mentions it' lacks visit_has 'steward-author-0 #1' 'Asked /superpipe for a comment line.'
     expect 'it said how to reply in a thread, lifting contract rule 3' section_has 'steward-author-0 #1' 'Address this first' 'pulls/1/comments/<thread>/replies'
     expect 'the next visit was for the reply in that thread, read from the second page, naming the thread by its first comment' section_has 'steward-author-0 #2' 'Address this first' '- alice on `src/add.sh:1`, in thread 101: https://example.test/pr/1#discussion_r102'
     expect 'without the comments the first visit had' lacks visit_has 'steward-author-0 #2' 'Quote $1 and $2.'
-    expect "or the steward's own reply" lacks visit_has 'steward-author-0 #2' 'Quoted them.'
     expect "CI failing on the head that visit left unchanged still got a visit, as the visit answered only comments" section_has 'steward-author-0 #3' 'Address this first' "CI failed on the PR's head"
     expect 'along with the comment that came with it' section_has 'steward-author-0 #3' 'Address this first' '  > Any update on the negatives?'
     expect 'three visits in all' test "$(cat $FAKE_ROOT/count-steward-author-0)" = 3
