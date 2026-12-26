@@ -255,8 +255,9 @@ fi
 case "${FAKE_MODE:-}" in interactive*)
   jq '.stages = [{ "id": "grill", "author": { "agent": "claude" }, "interactive": true }] + .stages' $T/run/templates/smoke.json > $T/smoke.json && mv $T/smoke.json $T/run/templates/smoke.json
 esac
-if [ "${FAKE_MODE:-}" = interactive-silent ]; then # every wait for its human runs this long
-  jq '.limits.humanWaitSec = 3' $T/run/config.json > $T/config-silent.json && mv $T/config-silent.json $T/run/config.json
+if [ "${FAKE_MODE:-}" = interactive-silent ]; then
+  # Every wait for its human runs three seconds. The stage's own limit gives a wait a part of a millisecond, as rounding can.
+  jq '.limits.humanWaitSec = 3 | .limits.defaultTimeoutSec = 3600.0001' $T/run/config.json > $T/config-silent.json && mv $T/config-silent.json $T/run/config.json
 fi
 if [ "${FAKE_MODE:-}" = cap ]; then
   jq '.limits.maxTransitions = 6' $T/run/config.json > $T/config-cap.json && mv $T/config-cap.json $T/run/config.json

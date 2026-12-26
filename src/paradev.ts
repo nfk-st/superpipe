@@ -108,7 +108,8 @@ export async function agentsWait(workspaceId: string, terminalId: string, o: {
 }): Promise<{ ok: true; state: AgentState; lastEventType: string | null } | { ok: false; stderr: string }> {
   const args = ['agents', 'wait', '--local', '--workspace', workspaceId, '--terminal', terminalId,
     '--until', o.until ?? 'settled', '--timeout', String(Math.max(1, Math.floor(o.timeoutSec))), '--json'];
-  const r = await call(args, (o.timeoutSec + 60) * 1000);
+  // Whole milliseconds, as Node throws on any other timeout, and seconds worked out from clock times don't multiply back exactly.
+  const r = await call(args, Math.ceil((o.timeoutSec + 60) * 1000));
   if (r.code !== 0) return { ok: false, stderr: r.stderr };
   const p = JSON.parse(r.stdout);
   return { ok: true, state: p.state, lastEventType: p.lastEventType ?? null };
