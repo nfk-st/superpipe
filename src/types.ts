@@ -37,9 +37,9 @@ export interface StageConfig {
   /** Push the branch and open the PR once this stage advances. */
   pr?: boolean;
   /**
-   * The last stage only. Watches the run's PR: each time CI fails on the head the run pushed, someone else comments or
-   * the human starts a comment with /superpipe, or a rebase onto the moved base conflicts or fails the gate, is one
-   * visit, whose work the driver pushes. The run ends when the PR merges or closes.
+   * The last stage only. Watches the run's PR: each time CI fails on the head the run pushed, someone else with a role
+   * on the repo comments or the human starts a comment with /superpipe, or a rebase onto the moved base conflicts or
+   * fails the gate, is one visit, whose work the driver pushes. The run ends when the PR merges or closes.
    */
   watch?: 'pr';
   /** The four keys a profile may set: facts about the repo, not the operator's lineup or the template's shape. */

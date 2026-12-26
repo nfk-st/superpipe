@@ -483,7 +483,9 @@ case "${FAKE_MODE:-}" in
     expect 'but no review without a body' lacks visit_has 'steward-author-0 #1' 'pullrequestreview-2'
     expect "and nothing the person gh runs as wrote" lacks visit_has 'steward-author-0 #1' 'Over to the steward.'
     expect 'except what they started with /superpipe, here an inline comment' section_has 'steward-author-0 #1' 'Address this first' '  > /superpipe Say in a comment what the script prints.'
-    expect 'but not a comment that only mentions it' lacks visit_has 'steward-author-0 #1' 'Asked /superpipe for a comment line.'
+    expect 'and a bot' section_has 'steward-author-0 #1' 'Address this first' '- coverage[bot]: https://example.test/pr/1#issuecomment-5'
+    expect 'but nothing, on any visit, from someone with no role on the repo' lacks grep -qF 'Run my script.' $C
+    expect 'and not a comment that only mentions it' lacks visit_has 'steward-author-0 #1' 'Asked /superpipe for a comment line.'
     expect 'it said how to reply in a thread, lifting contract rule 3' section_has 'steward-author-0 #1' 'Address this first' 'pulls/1/comments/<thread>/replies'
     expect 'the next visit was for the reply in that thread, read from the second page, naming the thread by its first comment' section_has 'steward-author-0 #2' 'Address this first' '- alice on `src/add.sh:1`, in thread 101: https://example.test/pr/1#discussion_r102'
     expect 'without the comments the first visit had' lacks visit_has 'steward-author-0 #2' 'Quote $1 and $2.'

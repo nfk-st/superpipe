@@ -983,8 +983,14 @@ async function resolveConflicts(st: RunState, cfg: Config, stage: StageConfig): 
 }
 
 /**
- * Reads the run's PR until it merges or closes, CI fails on the head the run pushed, someone else comments, the base
- * moves, or the human is needed.
+ * Whether the repo gave a comment's author a say in it: a person with a role there, or a bot, which someone with one
+ * installed. On a public repo anyone can comment, and the agent that reads it runs with permission prompts off.
+ */
+const hasRole = (c: any) => ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(c.author_association) || c.user?.type === 'Bot';
+
+/**
+ * Reads the run's PR until it merges or closes, CI fails on the head the run pushed, someone else with a role on the
+ * repo comments, the base moves, or the human is needed.
  */
 async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<Watched> {
   const days = cfg.limits?.watchDays ?? 7;
@@ -1064,7 +1070,7 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
       // GitHub's docs want a reply addressed to its thread's first comment (though it re-roots a reply to a reply).
       ...inline.map((c) => ({ c, who: `${c.user?.login} on \`${c.path}:${c.line ?? c.original_line}\`, in thread ${c.in_reply_to_id ?? c.id}` })),
       ...convo.map((c) => ({ c, who: `${c.user?.login}` })),
-    ].filter(({ c }) => (c.user?.login !== viewer || /^\s*\/superpipe\b/.test(c.body ?? '')) && !watch.seen?.includes(c.node_id));
+    ].filter(({ c }) => (c.user?.login === viewer ? /^\s*\/superpipe\b/.test(c.body ?? '') : hasRole(c)) && !watch.seen?.includes(c.node_id));
 
     const checks: Check[] = (pr.statusCheckRollup ?? []).map(checkOf);
     const failed = checks.filter((c) => c.failed);
