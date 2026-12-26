@@ -69,9 +69,10 @@ export async function importProfile(file: string) {
   await writeFile(target, `${JSON.stringify(parsed, null, 2)}\n`);
   console.log(`${existed ? 'Replaced' : 'Saved'} ${target}`);
   // A profile's setup and commands run in a shell, so an imported profile is code from whoever wrote it.
-  const runs = [parsed.setup, ...(isObject(parsed.commands) ? [parsed.commands.test, ...((parsed.commands.checks as string[]) ?? [])] : [])]
+  const { setup, commands, stages } = parsed as any;
+  const runs = [setup, commands?.test, commands?.checks, ...Object.values(stages ?? {}).map((s: any) => s?.checks)].flat()
     .filter((c) => typeof c === 'string' && c.trim());
-  if (runs.length) console.log(`It will run these shell commands, at profile check and in every run. Import only one you trust:\n${runs.map((c) => `  ${c}`).join('\n')}`);
+  if (runs.length) console.log(`It will run these shell commands, at profile check or in a run. Import only one you trust:\n${runs.map((c) => `  ${c}`).join('\n')}`);
 }
 
 /** Also clears what a check killed mid-run leaves: a registered worktree, a bare folder, or a registration whose folder is gone. */

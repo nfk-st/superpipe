@@ -33,6 +33,9 @@ imp $T/v2.json > $T/imp.log
 expect 're-import replaces the differently named file that matches' json '.commands.test == "v2"' $H2/repos/older.json
 expect 'leaving one profile for the remote' test "$(ls $H2/repos | wc -l | tr -d ' ')" = 1
 expect 'and says it replaced it' grep -qxF "Replaced $H2/repos/older.json" $T/imp.log
+jq '. + { "setup": "my-setup", "stages": { "implement": { "checks": ["stage-check"] } } } | .commands.checks = ["my-check"]' $T/v2.json > $T/runs.json
+imp $T/runs.json > $T/imp.log
+expect "and names every shell command it will run, a stage's own checks too" test "$(grep '^  ' $T/imp.log | paste -sd '|' -)" = '  my-setup|  v2|  my-check|  stage-check'
 
 jq '. + { "gates": { "approveAfter": [] } }' $T/v2.json > $T/gates.json
 expect 'a profile that sets gates is refused' refused 'sets gates' imp $T/gates.json
