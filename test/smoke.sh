@@ -100,8 +100,6 @@ expect "and its checks land on spec" stage spec '.checks[1] == "openspec validat
 expect "while the profile's own implement checks replace the preset's" stage implement '.checks == ["test -s src/add.sh"] and .forbiddenExcept == ["openspec/changes/{slug}/tasks.md"]' $T/openspec.json
 
 # ── refusals ──
-alt gates config.json '. + { "gates": { "approveAfter": ["spec"] } }'
-expect 'gates in the operator config is refused, naming the stages that replace it' refused 'pauses at approve-spec and approve-ship' using gates config --repo $REPO
 alt p-gates repos/widget.json '. + { "gates": {} }'
 expect 'a profile that sets gates is refused' refused 'sets gates' using p-gates config --repo $REPO
 alt p-template repos/widget.json '. + { "template": "default" }'

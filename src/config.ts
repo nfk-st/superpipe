@@ -112,9 +112,6 @@ function checkKeys(file: string, layer: Json, allowed: string[]) {
 
 export async function operatorConfig(): Promise<Json> {
   const operator = existsSync(OPERATOR_FILE) ? await readJson(OPERATOR_FILE) : {};
-  if ('gates' in operator) {
-    throw new Error(`${OPERATOR_FILE} sets gates, which ${CMD} doesn't read. Approvals are template stages now: the default template pauses at approve-spec and approve-ship, and before a revert to spec. Remove "gates". To pause elsewhere, copy templates/default.json into ${TEMPLATE_DIRS[0]} under a new name, change it, and set "template" to that name.`);
-  }
   checkKeys(OPERATOR_FILE, operator, OPERATOR_KEYS);
   return operator;
 }

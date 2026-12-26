@@ -30,21 +30,6 @@ npm link    # puts `superpipe` on your PATH
 
 **Update with `git pull` between runs.** A run freezes its config and prompts at `start`, but the driver is whatever is checked out. `resume` warns when superpipe has moved since the run started.
 
-## Upgrading from the stage-list superpipe
-
-The first superpipe ran a fixed list of five stages and reset the tree on every revert. This one walks a template and keeps the tree (`docs/adr/0003-templates-and-keeping-the-tree.md`). What changes for you:
-
-- **Finish runs under way before you pull.** `resume` refuses a run the old superpipe saved. To finish one after pulling, check out the commit before the one that brought this README, run `npm ci`, finish the run, then come back to `main`.
-- **`gates` in `~/.superpipe/config.json` is refused.** Delete it. Approvals are stages now: the default template pauses at `approve-spec` and `approve-ship`, and before a revert to spec, which is what the old defaults did. To pause elsewhere, write your own template (see "Your own template"):
-  - `approveAfter: ["X"]` becomes a human stage right after X.
-  - `approveBefore: ["X"]` becomes a human stage right before X.
-  - `approveRevertTo: ["X"]` becomes `"approveRevert": true` on stage X.
-  - A gate set to `[]` becomes a template without that human stage.
-- **`--keep-work` is gone,** because nothing throws work away any more. A plain `resume` and `resume --goto` both carry on from what's in the tree.
-- **The run has two new ends.** It starts with `grill`, which talks with you in its terminal, and ends with `steward`, which watches the PR. It's done when the PR merges or closes, not when ship opens it.
-- **There are no checkpoints.** The old runs' refs under `refs/superpipe/` can go: `git for-each-ref --format='delete %(refname)' refs/superpipe | git update-ref --stdin`.
-- **Team profiles in superpipe's own `repos/` folder aren't read,** and a profile's `paradev.projectId` is ignored. `start` finds the repo's Paradev project by its path, or adds one.
-
 ## Before a repo's first run
 
 - **Trust the repo once in each agent your lineup uses.** Run `claude`, and `codex` or `agy` if your lineup has them, in the repo's main checkout, and accept the trust prompt.
