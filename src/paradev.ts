@@ -105,20 +105,18 @@ export type AgentState = 'starting' | 'working' | 'blocked' | 'idle';
  */
 export async function agentsWait(workspaceId: string, terminalId: string, o: {
   until?: 'settled' | 'idle' | 'blocked' | 'working'; timeoutSec: number;
-}): Promise<{ ok: true; state: AgentState; lastEventType: string | null } | { ok: false; stderr: string }> {
+}): Promise<{ ok: true; state: AgentState } | { ok: false; stderr: string }> {
   const args = ['agents', 'wait', '--local', '--workspace', workspaceId, '--terminal', terminalId,
     '--until', o.until ?? 'settled', '--timeout', String(Math.max(1, Math.floor(o.timeoutSec))), '--json'];
   // Whole milliseconds, as Node throws on any other timeout, and seconds worked out from clock times don't multiply back exactly.
   const r = await call(args, Math.ceil((o.timeoutSec + 60) * 1000));
   if (r.code !== 0) return { ok: false, stderr: r.stderr };
-  const p = JSON.parse(r.stdout);
-  return { ok: true, state: p.state, lastEventType: p.lastEventType ?? null };
+  return { ok: true, state: JSON.parse(r.stdout).state };
 }
 
 export async function agentsExplain(workspaceId: string, terminalId: string) {
   return json<{
     state: AgentState | 'exited' | 'none'; because: string; details: string[];
-    lastEventType: string | null; lastEventAt: number | null;
   }>(['agents', 'explain', '--local', '--workspace', workspaceId, '--terminal', terminalId]);
 }
 
@@ -141,7 +139,6 @@ let waitSupported: boolean | undefined;
 /** `agents wait`/`explain` arrived after CLI 1.37. Detected once from `agents --help`. */
 export async function hasAgentsWait(): Promise<boolean> {
   if (waitSupported === undefined) {
-    if (process.env.PIPELINE_NO_WAIT === '1') return (waitSupported = false);
     const r = await call(['agents', '--help']);
     waitSupported = /^\s+wait\b/m.test(r.stdout + r.stderr);
   }

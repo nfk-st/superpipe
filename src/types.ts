@@ -81,22 +81,23 @@ export interface Config {
   };
   /** In the order a run walks them. */
   stages: StageConfig[];
-  limits?: {
-    /** Failed attempts at one stage before escalating. Default 3. */
-    maxAttemptsPerStage?: number;
+  /** `defaults.json` sets all but `maxReviewRounds`. */
+  limits: {
+    /** Failed attempts at one stage before escalating. */
+    maxAttemptsPerStage: number;
     /** Reviewer-requested revision rounds at one stage before escalating. Default 4. */
     maxReviewRounds?: number;
-    /** Stage runs (advances + retries + reverts) since the run started or was last resumed, before escalating. Default 25. */
-    maxTransitions?: number;
-    /** How long an agent may sit waiting for your input. Default 4h. */
-    humanWaitSec?: number;
-    defaultTimeoutSec?: number;
-    /** Polling (a CLI without `agents wait`, or an agent that reports no state): a screen unchanged this long counts as idle. Default 240. */
-    stallSec?: number;
-    /** How often a watch stage reads its PR. Default 60. */
-    watchSec?: number;
-    /** How long a watch stage waits for its PR to merge or close, since the watch began or the run was last resumed. Default 7. */
-    watchDays?: number;
+    /** Stage runs (advances + retries + reverts) since the run started or was last resumed, before escalating. */
+    maxTransitions: number;
+    /** How long an agent may sit waiting for your input. */
+    humanWaitSec: number;
+    defaultTimeoutSec: number;
+    /** Polling (a CLI without `agents wait`, or an agent that reports no state): a screen unchanged this long counts as idle. */
+    stallSec: number;
+    /** How often a watch stage reads its PR. */
+    watchSec: number;
+    /** How long a watch stage waits for its PR to merge or close, since the watch began or the run was last resumed. */
+    watchDays: number;
   };
   /** Setup scripts run in the background; the driver waits for this file (worktree-relative) before starting. */
   setupReadyFile?: string;

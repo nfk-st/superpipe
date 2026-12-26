@@ -8,7 +8,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import picomatch from 'picomatch';
-import { checkProfileKeys, CMD, findProfile, isObject, operatorConfig, PERSONAL_REPOS, profileTarget, readJson, remoteKey, remoteSlug, resolveConfig, SUPERPIPE_HOME, type Json } from './config.ts';
+import { checkProfileKeys, CMD, findProfile, isObject, operatorConfig, PERSONAL_REPOS, profileTarget, readJson, remoteKey, remoteSlug, resolveConfig, SUPERPIPE_HOME } from './config.ts';
 import * as g from './git.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');

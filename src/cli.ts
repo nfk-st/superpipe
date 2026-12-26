@@ -6,9 +6,9 @@ import { basename, delimiter, join, resolve } from 'node:path';
 import { parseArgs, promisify, stripVTControlCharacters } from 'node:util';
 import * as g from './git.ts';
 import * as sup from './paradev.ts';
-import { CMD, SUPERPIPE_HOME, freezeConfig, frozenConfig, resolveConfig, runDir } from './config.ts';
+import { CMD, freezeConfig, frozenConfig, resolveConfig, runDir } from './config.ts';
 import { buildProfile, checkProfile, exportProfile, importProfile } from './profile.ts';
-import { claimRun, drive, driverCommit, freezePrompts, labelOf, liveDriver, load, missingPrompts, resume as resumeRun, save, setUp } from './driver.ts';
+import { checkPrompts, claimRun, drive, driverCommit, freezePrompts, labelOf, liveDriver, load, resume as resumeRun, save, setUp } from './driver.ts';
 import { supervise } from './supervise.ts';
 import type { AgentSpec, Config, RunState } from './types.ts';
 
@@ -280,8 +280,7 @@ async function start(o: { slug?: string; brief?: string; repo?: string; branch?:
   if (!/^[a-z0-9][a-z0-9-]*$/.test(o.slug)) throw new Error('--slug must be lowercase letters, digits and dashes');
   const repo = resolve(o.repo ?? '.');
   const cfg = await resolveConfig(repo);
-  const missing = missingPrompts(cfg);
-  if (missing.length) throw new Error(`The template's agents need ${missing.join(', ')}, which no prompt folder has. Add them to ${join(SUPERPIPE_HOME, 'prompts')}.`);
+  checkPrompts(cfg);
   warnSameModel(cfg);
   const brief = await readFile(o.brief, 'utf8');
   const baseBranch = cfg.ship?.baseBranch ?? (await g.defaultBranch(repo));
@@ -332,8 +331,7 @@ async function resume(id: string, o: { approve?: boolean; note?: string; goto?: 
   await checkGh(st.repo, cfg);
   const now = await driverCommit();
   if (!st.setupDone) {
-    const missing = missingPrompts(cfg);
-    if (missing.length) throw new Error(`The template's agents need ${missing.join(', ')}, which no prompt folder has. Add them to ${join(SUPERPIPE_HOME, 'prompts')}.`);
+    checkPrompts(cfg);
     st.driverCommit = now;
     // No stage has run, and the re-resolved template may start with a different one.
     st.current = cfg.stages[0].id;

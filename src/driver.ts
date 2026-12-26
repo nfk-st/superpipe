@@ -31,13 +31,14 @@ export const driverCommit = () => g.head(ROOT).catch(() => undefined);
 export const promptFile = (cfg: Config, stage: StageConfig, role: Role) =>
   role === 'reviewer' ? `${stage.id}.review.md` : stage.id === 'spec' && cfg.preset === 'openspec' ? 'spec.openspec.md' : `${stage.id}.md`;
 
-/** Each agent's prompt file that no prompt folder has, so `start` can refuse before a workspace exists. */
-export function missingPrompts(cfg: Config): string[] {
+/** Refuses a template with an agent that no prompt folder has a prompt for, so before a workspace exists or a stage runs. */
+export function checkPrompts(cfg: Config) {
   const needed = cfg.stages.flatMap((s) => [
     ...(s.author ? [promptFile(cfg, s, 'author')] : []),
     ...(s.reviewers?.length ? [promptFile(cfg, s, 'reviewer')] : []),
   ]);
-  return [...new Set(needed)].filter((f) => !PROMPT_DIRS.some((d) => existsSync(join(d, f))));
+  const missing = [...new Set(needed)].filter((f) => !PROMPT_DIRS.some((d) => existsSync(join(d, f))));
+  if (missing.length) throw new Error(`The template's agents need ${missing.join(', ')}, which no prompt folder has. Add them to ${join(SUPERPIPE_HOME, 'prompts')}.`);
 }
 
 /** Frozen with the config, so editing a prompt mid-run can't change what that run's agents are told. */
@@ -200,7 +201,7 @@ async function writeContext(st: RunState, cfg: Config, stage: StageConfig, role:
   const formatFile = join(st.dir, PROMPTS_REL, `format.${cfg.preset ?? 'markdown'}.md`);
   const format = existsSync(formatFile) ? (await readFile(formatFile, 'utf8')).replaceAll('{slug}', st.slug).trim() : undefined;
 
-  const max = cfg.limits?.maxAttemptsPerStage ?? 3;
+  const max = cfg.limits.maxAttemptsPerStage;
   const policy = writePolicy(cfg, st.slug, stage);
   const globs = (ps: string[]) => ps.map((p) => `\`${p}\``).join(', ');
   const out = [
@@ -392,9 +393,9 @@ async function runAgent(st: RunState, cfg: Config, stage: StageConfig, role: Rol
   try {
     r = await supervise({
       workspaceId: st.workspaceId, terminalId, label, stage: stage.id, targets: revertTargets(cfg, stage, role), verdictAbs,
-      timeoutSec: stage.timeoutSec ?? cfg.limits?.defaultTimeoutSec ?? 3600,
-      humanWaitSec: cfg.limits?.humanWaitSec ?? 4 * 3600,
-      stallSec: cfg.limits?.stallSec ?? 240,
+      timeoutSec: stage.timeoutSec ?? cfg.limits.defaultTimeoutSec,
+      humanWaitSec: cfg.limits.humanWaitSec,
+      stallSec: cfg.limits.stallSec,
       interactive,
       fatalPhrases: cfg.fatalPhrases ?? [],
       nudgeText: `You stopped without writing ${verdictRel}. Finish the stage if it isn't finished, then write the verdict per ${PROMPTS_REL}/_contract.md.`,
@@ -1068,7 +1069,7 @@ const hasRole = (c: any) => ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(c.autho
  * repo comments, the base moves, or the human is needed.
  */
 async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<Watched> {
-  const days = cfg.limits?.watchDays ?? 7;
+  const days = cfg.limits.watchDays;
   const watch = (st.watch ??= { since: new Date().toISOString() });
   await save(st);
   await log(st, `watching the PR for ${st.branch}`);
@@ -1079,7 +1080,7 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
   // one that starts with /superpipe is, which is how that person asks the steward something, and the steward is told
   // never to start a comment so.
   let viewer: string | undefined;
-  for (;; await sleep((cfg.limits?.watchSec ?? 60) * 1000)) {
+  for (;; await sleep(cfg.limits.watchSec * 1000)) {
     if (Date.now() - Date.parse(watch.since) >= days * 864e5) return { kind: 'pause', message: `Watched the PR for ${days} day(s) (limits.watchDays) without it merging or closing. Resume to watch as long again.` };
     const view = await ghJson(st, ['pr', 'view', st.branch, '--json', 'state,url,number,headRefOid,statusCheckRollup']);
     const pr = view.json;
@@ -1212,9 +1213,10 @@ export async function setUp(st: RunState, cfg: Config): Promise<boolean> {
 // ───────────────────────── main loop ─────────────────────────
 
 export async function drive(st: RunState, cfg: Config) {
-  const maxAttempts = cfg.limits?.maxAttemptsPerStage ?? 3;
-  const maxRounds = cfg.limits?.maxReviewRounds ?? 4;
-  const maxRuns = cfg.limits?.maxTransitions ?? 25;
+  const maxAttempts = cfg.limits.maxAttemptsPerStage;
+  // Its default is here, not in defaults.json, because the frozen config of a run already under way doesn't have it.
+  const maxRounds = cfg.limits.maxReviewRounds ?? 4;
+  const maxRuns = cfg.limits.maxTransitions;
   while (st.status === 'running') {
     const stage = stageOf(cfg, st.current);
     if (stage.human) {
