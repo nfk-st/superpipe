@@ -182,7 +182,8 @@ expect 'and so is a path the profile has no name for' refused 'uses {paths.tset}
 # FAKE_MODE=cap: a cap of six stage runs pauses the run at implement, where the human commits a test; the resume's
 #   fresh count gets it to DONE.
 # FAKE_MODE=route: review's reviewers name different stages, and tests pass the defect on to implement unchanged.
-# FAKE_MODE=noverdict: spec's author never writes a verdict, over a screen full of billing, 401 and quota words.
+# FAKE_MODE=noverdict: spec's author never writes a verdict, over a screen full of billing, 401 and quota words. Then
+#   Paradev loses contact with one author, and can't close the next one's terminal.
 # FAKE_MODE=noignore: .claude/settings.local.json isn't ignored, so the driver must leave it alone.
 # FAKE_MODE=symlink: the worktree's .claude is a symlink until the approval pause, then its settings file is. Either
 #   way the settings are shared, so the driver must leave them alone.
@@ -433,6 +434,15 @@ fi
 if [ "${FAKE_MODE:-}" = noverdict ]; then
   expect "billing, 401 and quota words on the idle author's screen were retried, not fatal" jq -e '.current == "spec" and .status == "paused" and (.pause.message | startswith("spec failed 3 attempts"))' $R/state.json
   expect 'so nothing was escalated as an account problem' lacks grep -q 'not retried' $R/log.jsonl
+  authors() { cat $FAKE_ROOT/count-spec-author-0; }
+  FAKE_NO_WAIT= FAKE_WAIT_FAILS=1 pipeline resume $ID > $T/resume-lost.log 2>&1
+  expect 'losing contact with an author paused the run' jq -e '.status == "paused" and (.pause.message | contains("paradev agents wait keeps failing"))' $R/state.json
+  expect 'rather than launching another beside it' test "$(authors)" = 4
+  FAKE_CLOSE_FAILS=1 pipeline resume $ID >> $T/resume-lost.log 2>&1
+  expect "so did an idle author whose terminal wouldn't close" jq -e '.status == "paused" and (.pause.message | contains("terminal wouldn'"'"'t close")) and (.activeTerminals | length == 1)' $R/state.json
+  close_fails() { FAKE_CLOSE_FAILS=1 pipeline "$@"; }
+  expect "and a resume is refused while it still won't" refused 'may still be working in terminal' close_fails resume $ID
+  expect 'with no second author launched either time' test "$(authors)" = 5
   finish
 fi
 if [ "${FAKE_MODE:-}" = interactive-silent ]; then

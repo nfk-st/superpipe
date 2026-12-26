@@ -39,6 +39,8 @@ if (c1 === 'terminals' && c2 === 'list') {
   out({ sessions });
 }
 if (c1 === 'terminals' && c2 === 'read') out({ text: JSON.parse(fs.readFileSync(termFile(flag('terminal')))).text });
+// FAKE_CLOSE_FAILS and FAKE_WAIT_FAILS: Paradev can't be reached for that one call, while the agent works on.
+if ((c1 === 'terminals' && c2 === 'close' && process.env.FAKE_CLOSE_FAILS) || (c1 === 'agents' && c2 === 'wait' && process.env.FAKE_WAIT_FAILS)) { process.stderr.write('fake: host service unavailable'); process.exit(1); }
 if (c1 === 'terminals' && c2 === 'close') { fs.writeFileSync(path.join(ROOT, `closed-${flag('terminal')}`), ''); out(''); }
 // The driver's nudges. One about an invalid verdict gets the verdict rewritten, as an agent would.
 if (c1 === 'terminals' && c2 === 'send') {

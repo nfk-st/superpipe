@@ -291,6 +291,7 @@ The run pauses, with a desktop notification, when:
 - **The run hits `maxTransitions`.** It counts stage runs since the run started or was last resumed, 25 by default. This catches ping-pong between stages. Steward visits count too, so a busy PR can reach it. Any resume starts a fresh count.
 - **An agent returns `blocked`, or a reviewer fails to run.**
 - **An agent fails for a reason a retry won't fix,** such as a quota or login problem, or nobody answers an interactive author for `humanWaitSec`.
+- **An agent may still be working,** because Paradev lost contact with it or couldn't close its terminal. A resume closes that terminal first, and is refused while it can't.
 - **A push fails.** Fix the cause and resume. The stage goes again with the error in its context.
 - **The steward needs you.** See "The steward".
 

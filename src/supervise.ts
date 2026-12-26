@@ -22,7 +22,7 @@ import type { Verdict } from './types.ts';
 
 export type AgentResult =
   | { kind: 'verdict'; verdict: Verdict }
-  /** fatal: retrying won't help (quota, auth), so the driver escalates instead. */
+  /** fatal: retrying won't help (quota, auth) or isn't safe (the agent may still be working), so the driver escalates instead. */
   | { kind: 'fail'; reason: string; fatal?: boolean };
 
 export interface SuperviseOpts {
@@ -187,7 +187,8 @@ async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
 
 // ───────────────────────── agents wait (newer CLI) ─────────────────────────
 
-const waitKeepsFailing = (stderr: string): AgentResult => ({ kind: 'fail', reason: `paradev agents wait keeps failing: ${stderr.trim().slice(0, 300)}` });
+/** Fatal, as the agent may still be working, and a retry would launch another beside it. */
+const waitKeepsFailing = (stderr: string): AgentResult => ({ kind: 'fail', fatal: true, reason: `paradev agents wait keeps failing: ${stderr.trim().slice(0, 300)}` });
 
 /**
  * Waits until an agent that stopped for the human works again or has written its verdict. Otherwise returns why not.

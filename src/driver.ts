@@ -387,8 +387,9 @@ async function runAgent(st: RunState, cfg: Config, stage: StageConfig, role: Rol
   await log(st, `launched ${role} ${label}`, { terminalId });
   const interactive = role === 'author' && !!stage.interactive;
   if (interactive) await sup.notify(`${st.slug}: ${stage.id} is ready for you`, `Talk with ${label} in its terminal.`, { workspaceId: st.workspaceId, terminalId });
+  let r: AgentResult;
   try {
-    return await supervise({
+    r = await supervise({
       workspaceId: st.workspaceId, terminalId, label, stage: stage.id, targets: revertTargets(cfg, stage, role), verdictAbs,
       timeoutSec: stage.timeoutSec ?? cfg.limits?.defaultTimeoutSec ?? 3600,
       humanWaitSec: cfg.limits?.humanWaitSec ?? 4 * 3600,
@@ -405,12 +406,20 @@ async function runAgent(st: RunState, cfg: Config, stage: StageConfig, role: Rol
     });
   } catch (e) {
     // A result, not a throw: the other reviewers must still be awaited and reset, and an author's turn still settled.
-    return { kind: 'fail', fatal: true, reason: `The driver failed watching ${label}: ${(e as Error).message}` };
-  } finally {
-    await sup.terminalsClose(st.workspaceId, terminalId).catch(() => undefined);
-    st.activeTerminals = st.activeTerminals.filter((t) => t !== terminalId);
-    await save(st);
+    r = { kind: 'fail', fatal: true, reason: `The driver failed watching ${label}: ${(e as Error).message}` };
   }
+  const closed = await closeTerminal(st, terminalId);
+  await save(st);
+  if (closed || r.kind === 'verdict') return r; // a verdict is an agent's final action, so that one has finished
+  return { ...r, fatal: true, reason: `${r.reason}\n\nIts terminal wouldn't close, so ${label} may still be working. The run paused rather than launch another agent beside it.` };
+}
+
+/** False if the terminal may still have an agent at work, which leaves it on record for a resume to close. */
+async function closeTerminal(st: RunState, terminalId: string): Promise<boolean> {
+  const gone = await sup.terminalsClose(st.workspaceId, terminalId).then(() => true, () =>
+    sup.terminalsList(st.workspaceId).then((all) => !all.some((t) => t.terminalId === terminalId && !t.exited), () => false));
+  if (gone) st.activeTerminals = st.activeTerminals.filter((t) => t !== terminalId);
+  return gone;
 }
 
 // ───────────────────────── gates ─────────────────────────
@@ -738,8 +747,9 @@ export async function resume(st: RunState, cfg: Config, o: { approve?: boolean; 
   if (p?.kind === 'approval' && !o.approve && !o.goto) throw new Error(`Paused for approval: ${p.message}\nPass --approve, or --goto <stage> --note "..." to send the run elsewhere.`);
   if (o.note) st.notes.push(o.note);
   // An agent the last driver launched may still be at work, and would edit the tree under the next one.
-  for (const t of st.activeTerminals) await sup.terminalsClose(st.workspaceId, t).catch(() => undefined);
-  st.activeTerminals = [];
+  for (const t of st.activeTerminals) {
+    if (!(await closeTerminal(st, t))) throw new Error(`An earlier agent may still be working in terminal ${t}, and Paradev couldn't close it. Close it in Paradev, then resume again.`);
+  }
   // A driver that died mid-launch left its deny rules behind.
   await releaseDenies(st);
   await recover(st, cfg, o.note);
