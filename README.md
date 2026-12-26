@@ -349,13 +349,13 @@ Nothing in a repo depends on superpipe, so stopping is local to your machine:
 
 ```bash
 npm run typecheck
-bash test/matrix.sh                       # every configuration, with a pass/fail table
+bash test/matrix.sh                       # every configuration, eight at a time (JOBS=4 for four), with a pass/fail table
 bash test/smoke.sh                        # a run through a template of its own, against a fake paradev binary
 bash test/profile.sh                      # superpipe profile: build with a fake Claude, check, export and import
 FAKE_MODE=steward-comments bash test/smoke.sh   # one mode; smoke.sh's header says what each covers
 ```
 
-`test/matrix.sh` holds the full list of 35 configurations. `FAKE_NO_WAIT=` (empty) exercises the `agents wait` path; add `FAKE_HOOKLESS=1 PIPELINE_STATE_GRACE_MS=500` for an agent with no state hooks.
+`test/matrix.sh` holds the full list of configurations, and a GitHub Action (`test.yml`) runs it on Linux on every push. `FAKE_NO_WAIT=` (empty) exercises the `agents wait` path; add `FAKE_HOOKLESS=1 PIPELINE_STATE_GRACE_MS=500` for an agent with no state hooks.
 
 The smoke runs superpipe through a symlink to `bin/superpipe`, as `npm link` installs it.
 

@@ -385,9 +385,10 @@ ID=$(ls $PIPELINE_HOME/runs)
 WT=$FAKE_ROOT/wt-demo R=$PIPELINE_HOME/runs/$ID C=$FAKE_ROOT/contexts.log
 BASE0=$(jq -r .baseSha $R/state.json) # steward-rebase moves it
 paused_at() { jq -e --arg s "$1" '.current == $s and .status == "paused"' $R/state.json > /dev/null; }
-visit_has() { awk -v h="===== $1" '$0 == h { f = 1; next } /^===== / { f = 0 } f' "$C" | grep -qF -- "$2"; }
+# No pipe into grep -q: it quits at its first match, and pipefail then fails the pipe if awk was still writing.
+visit_has() { grep -qF -- "$2" <(awk -v h="===== $1" '$0 == h { f = 1; next } /^===== / { f = 0 } f' "$C"); }
 # Like visit_has, but only within one "## " section of that visit's context.
-section_has() { awk -v h="===== $1" -v s="## $2" '$0 == h { f = 1; next } /^===== / { f = 0 } f && /^## / { in_s = ($0 == s); next } f && in_s' "$C" | grep -qF -- "$3"; }
+section_has() { grep -qF -- "$3" <(awk -v h="===== $1" -v s="## $2" '$0 == h { f = 1; next } /^===== / { f = 0 } f && /^## / { in_s = ($0 == s); next } f && in_s' "$C"); }
 lacks() { ! "$@"; }
 # Each agent a stage launched, in order: launches <stage>
 launches() { jq -r --arg s "$1" 'select(.stage == $s) | .msg | select(startswith("launched ")) | ltrimstr("launched ")' $R/log.jsonl; }

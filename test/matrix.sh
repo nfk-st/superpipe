@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Every smoke configuration in turn, then test/profile.sh, with a pass/fail table. Exits non-zero if any fails.
+# Every smoke configuration and test/profile.sh, JOBS at a time (default 8), with a pass/fail table. Exits non-zero if any fails.
 set -uo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd); LOGS=$(mktemp -d)
+HERE=$(cd "$(dirname "$0")" && pwd)
 CONFIGS=(
   'default'
   'wait FAKE_NO_WAIT='
@@ -41,13 +41,20 @@ CONFIGS=(
   'profile'
 )
 
-failed=0
-for c in "${CONFIGS[@]}"; do
-  read -r name vars <<< "$c"
+# --one <index>: a single configuration, as the xargs below starts it.
+if [ "${1:-}" = --one ]; then
+  read -r name vars <<< "${CONFIGS[$2]}"
+  log=$LOGS/$name.log
   script=smoke.sh; [ "$name" = profile ] && script=profile.sh
   # shellcheck disable=SC2086 # vars is a list of NAME=value words
-  if env $vars bash "$HERE/$script" > "$LOGS/$name.log" 2>&1; then result=pass; else result=FAIL; failed=$((failed + 1)); fi
-  printf '%-18s %s  %3s ok\n' "$name" "$result" "$(grep -c '^ok' "$LOGS/$name.log")"
-done
+  if env $vars bash "$HERE/$script" > "$log" 2>&1; then result=pass why=; else result=FAIL why=$'\n'$(grep '^FAIL' "$log" || tail -n 5 "$log"); fi
+  printf '%-18s %s  %3s ok%s\n' "$name" "$result" "$(grep -c '^ok' "$log")" "$why"
+  exit
+fi
+
+LOGS=$(mktemp -d); export LOGS
+printf '%s\n' "${!CONFIGS[@]}" | xargs -P "${JOBS:-8}" -n 1 bash "$HERE/matrix.sh" --one | tee "$LOGS/table"
+# Counted from the passes, so one that died without a line of its own has failed too.
+failed=$((${#CONFIGS[@]} - $(grep -cE '^[a-z-]+ +pass +[0-9]+ ok$' "$LOGS/table")))
 echo "${#CONFIGS[@]} configurations, $failed failed. Logs: $LOGS"
 [ "$failed" = 0 ]
