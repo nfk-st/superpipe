@@ -23,6 +23,7 @@ CONFIGS=(
   'cap FAKE_MODE=cap'
   'route FAKE_MODE=route'
   'noverdict FAKE_MODE=noverdict'
+  'noverdict-wait FAKE_MODE=noverdict FAKE_NO_WAIT='
   'noignore FAKE_MODE=noignore'
   'symlink FAKE_MODE=symlink'
   'ship FAKE_MODE=ship'

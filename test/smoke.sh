@@ -191,8 +191,9 @@ expect 'and so is a path the profile has no name for' refused 'uses {paths.tset}
 #   fresh count gets it to DONE.
 # FAKE_MODE=route: review's reviewers name different stages, and tests pass the defect on to implement unchanged.
 # FAKE_MODE=noverdict: spec's author never writes a verdict, over a screen full of billing, 401 and quota words. Its
-#   first attempt leaves an invalid one, and ignores the ask to rewrite it. Then Paradev loses contact with one author,
-#   and can't close the next one's terminal.
+#   first attempt leaves an invalid one, and ignores the ask to rewrite it. With the wait strategy, the second stops to
+#   ask the human something when nudged, and the third exits. Then Paradev loses contact with one author, and can't close
+#   the next one's terminal.
 # FAKE_MODE=noignore: .claude/settings.local.json isn't ignored, so the driver must leave it alone.
 # FAKE_MODE=symlink: the worktree's .claude is a symlink until the approval pause, then its settings file is. Either
 #   way the settings are shared, so the driver must leave them alone.
@@ -452,6 +453,10 @@ if [ "${FAKE_MODE:-}" = noverdict ]; then
   expect "billing, 401 and quota words on the idle author's screen were retried, not fatal" jq -e '.current == "spec" and .status == "paused" and (.pause.message | startswith("spec failed 3 attempts"))' $R/state.json
   expect 'so nothing was escalated as an account problem' lacks grep -q 'not retried' $R/log.jsonl
   expect "an invalid verdict it never rewrote failed the first attempt once it went idle, and the next was told what was wrong" section_has 'spec-author-0 #2' 'Address this first' 'wrote an invalid verdict twice: "verdict" must be'
+  if [ -z "$FAKE_NO_WAIT" ]; then
+    expect 'an author the nudge led to ask something was waited for, then failed when it still wrote none' test "$(grep -A1 'is waiting for input' $R/log.jsonl | grep -c 'retry: claude ended its turn twice')" = 1
+    expect 'and one that exited after the nudge was reported as gone' jq -e '.pause.message | contains("claude exited without a verdict")' $R/state.json
+  fi
   authors() { cat $FAKE_ROOT/count-spec-author-0; }
   FAKE_NO_WAIT= FAKE_WAIT_FAILS=1 pipeline resume $ID > $T/resume-lost.log 2>&1
   expect 'losing contact with an author paused the run' jq -e '.status == "paused" and (.pause.message | contains("paradev agents wait keeps failing"))' $R/state.json
@@ -866,6 +871,10 @@ case "${FAKE_MODE:-}" in badrevert|openspec-livespec) ;; *) # whose first implem
   expect 'and its retry was told which file' visit_has 'implement-author-0 #2' 'Your edits to `tests/add.test.sh` were undone'
   expect "while implement's own work was kept for that retry" grep -q 'echo nope' $FAKE_ROOT/found-implement-author-0-2.add.sh ;;
 esac
+if [ -z "${FAKE_MODE:-}" ]; then
+  expect 'the spec author that stopped without a verdict was nudged' grep -q '"stage":"spec","msg":"claude .*nudging"' $R/log.jsonl
+  expect 'and the verdict it then wrote was taken, with no second launch' test "$(grep -E '"stage":"spec","msg":"(launched author|retry)' $R/log.jsonl | wc -l | tr -d ' ')" = 1
+fi
 expect "the tests reviewer's invalid verdict got one nudge" grep -q '"stage":"tests","msg":"invalid verdict' $R/log.jsonl
 expect 'and its rewrite was taken' grep -q '"msg":"reviewer glm: advance"' $R/log.jsonl
 expect "the tests reviewer's revert to tests became a revision round" grep -q '"stage":"tests","msg":"revise (1/4)' $R/log.jsonl

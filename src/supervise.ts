@@ -214,11 +214,15 @@ async function waitForHuman(o: SuperviseOpts): Promise<AgentResult | undefined> 
 async function byWait(o: SuperviseOpts): Promise<AgentResult> {
   let deadline = Date.now() + o.timeoutSec * 1000;
   let nudged = false, invalidNudged = false, flaky = 0;
+  let message: string | undefined;
 
   for (;;) {
-    const remaining = (deadline - Date.now()) / 1000;
-    if (remaining <= 0) return failFrom(o, `ran past its ${o.timeoutSec}s limit without writing a verdict`, await screenOf(o));
-    const w = await sup.agentsWait(o.workspaceId, o.terminalId, { until: 'settled', timeoutSec: remaining });
+    const remaining = () => (deadline - Date.now()) / 1000;
+    if (remaining() <= 0) return failFrom(o, `ran past its ${o.timeoutSec}s limit without writing a verdict`, await screenOf(o));
+    const sent = message === undefined ? undefined : await sup.terminalsSendAndWait(o.workspaceId, o.terminalId, message, remaining());
+    message = undefined;
+    // A send that failed may only mean the agent is slow to react, so wait on it as usual.
+    const w = sent?.ok ? sent : await sup.agentsWait(o.workspaceId, o.terminalId, { until: 'settled', timeoutSec: remaining() });
 
     const v = await readVerdict(o.verdictAbs, o.stage, o.targets);
     if (v.kind === 'ok') return accepted(o, v);
@@ -226,7 +230,7 @@ async function byWait(o: SuperviseOpts): Promise<AgentResult> {
       if (invalidNudged) return { kind: 'fail', reason: `${o.label} wrote an invalid verdict twice: ${v.error}` };
       invalidNudged = true;
       await o.log(`invalid verdict (${v.error}); asking for a rewrite`);
-      await sup.terminalsSend(o.workspaceId, o.terminalId, o.invalidText(v.error)).catch(() => undefined);
+      message = o.invalidText(v.error);
       continue;
     }
 
@@ -257,7 +261,7 @@ async function byWait(o: SuperviseOpts): Promise<AgentResult> {
       if (nudged) return failFrom(o, 'ended its turn twice without writing a verdict', await screenOf(o));
       nudged = true;
       await o.log(`${o.label} went idle with no verdict; nudging`);
-      await sup.terminalsSend(o.workspaceId, o.terminalId, o.nudgeText).catch(() => undefined);
+      message = o.nudgeText;
     }
   }
 }

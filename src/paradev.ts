@@ -97,6 +97,14 @@ export async function agentsCreate(o: AgentSpec & { workspaceId: string; prompt:
 }
 
 export type AgentState = 'starting' | 'working' | 'blocked' | 'idle';
+type Waited = { ok: true; state: AgentState } | { ok: false; stderr: string };
+
+async function waited(args: string[], until: string, timeoutSec: number): Promise<Waited> {
+  const secs = Math.max(1, Math.floor(timeoutSec));
+  const r = await call([...args, '--until', until, '--timeout', String(secs), '--json'], (secs + 60) * 1000);
+  if (r.code !== 0) return { ok: false, stderr: r.stderr };
+  return { ok: true, state: JSON.parse(r.stdout).state };
+}
 
 /**
  * Blocks until the agent reaches `until`. `settled` = finished its turn OR needs input,
@@ -105,13 +113,17 @@ export type AgentState = 'starting' | 'working' | 'blocked' | 'idle';
  */
 export async function agentsWait(workspaceId: string, terminalId: string, o: {
   until?: 'settled' | 'idle' | 'blocked' | 'working'; timeoutSec: number;
-}): Promise<{ ok: true; state: AgentState } | { ok: false; stderr: string }> {
-  const args = ['agents', 'wait', '--local', '--workspace', workspaceId, '--terminal', terminalId,
-    '--until', o.until ?? 'settled', '--timeout', String(Math.max(1, Math.floor(o.timeoutSec))), '--json'];
-  // Whole milliseconds, as Node throws on any other timeout, and seconds worked out from clock times don't multiply back exactly.
-  const r = await call(args, Math.ceil((o.timeoutSec + 60) * 1000));
-  if (r.code !== 0) return { ok: false, stderr: r.stderr };
-  return { ok: true, state: JSON.parse(r.stdout).state };
+}): Promise<Waited> {
+  return waited(['agents', 'wait', '--local', '--workspace', workspaceId, '--terminal', terminalId], o.until ?? 'settled', o.timeoutSec);
+}
+
+/**
+ * Sends the agent a message, then blocks until it settles after it. terminalsSend and then agentsWait can't do that:
+ * for about 0.2s after a send, Paradev 2.0.23 still shows the state from before it, so the wait answers at once.
+ * Also exits non-zero if the agent hasn't reacted within 10s, though the message was sent.
+ */
+export async function terminalsSendAndWait(workspaceId: string, terminalId: string, text: string, timeoutSec: number): Promise<Waited> {
+  return waited(['terminals', 'send', '--local', '--workspace', workspaceId, '--terminal', terminalId, '--text', text, '--wait'], 'settled', timeoutSec);
 }
 
 export async function agentsExplain(workspaceId: string, terminalId: string) {

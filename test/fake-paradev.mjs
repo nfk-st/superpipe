@@ -27,14 +27,22 @@ if (fs.existsSync(asked) && process.env.FAKE_MODE === 'interactive-silent') {
     fs.rmSync(asked);
   }
 }
-// A verdict the driver asked to have rewritten, which takes the agent longer than one poll: it's there at the driver's
-// next check on the agent.
+// Straight after a message, Paradev still shows the agent's state from before it, so a wait answers at once.
+const stale = path.join(ROOT, `stale-${flag('terminal')}`);
+if (c1 === 'agents' && c2 === 'wait' && fs.existsSync(stale)) { fs.rmSync(stale); out({ terminalId: flag('terminal'), state: 'idle', lastEventType: 'Stop' }); }
+// The verdict an agent writes once the driver's message asks for it, which takes longer than one poll: it's there at
+// the driver's next check on the agent.
 const rewrite = path.join(ROOT, 'rewrite.json');
-if (fs.existsSync(rewrite) && ((c1 === 'terminals' && c2 === 'list') || (c1 === 'agents' && c2 === 'wait'))) {
+const answer = () => {
+  if (!fs.existsSync(rewrite)) return;
   const r = JSON.parse(fs.readFileSync(rewrite));
   fs.writeFileSync(r.file, r.text);
   fs.rmSync(rewrite);
-}
+};
+if ((c1 === 'terminals' && c2 === 'list') || (c1 === 'agents' && c2 === 'wait')) answer();
+// The spec author's verdict, in the default mode, until a nudge asks for it.
+const held = path.join(ROOT, 'held.json');
+const gone = path.join(ROOT, `gone-${flag('terminal')}`);
 if (c1 === 'agents' && c2 === '--help') out(process.env.FAKE_NO_WAIT ? 'Commands:\n  create\n  list\n  read\n' : 'Commands:\n  create\n  list\n  read\n  wait\n  explain\n');
 // The driver gets the signal the marker names while it watches an agent: SIGKILL as a crash or reboot leaves it, SIGINT as Ctrl-C.
 const killFile = path.join(ROOT, 'kill-driver');
@@ -50,7 +58,8 @@ if (c1 === 'terminals' && c2 === 'read') out({ text: JSON.parse(fs.readFileSync(
 // FAKE_CLOSE_FAILS and FAKE_WAIT_FAILS: Paradev can't be reached for that one call, while the agent works on.
 if ((c1 === 'terminals' && c2 === 'close' && process.env.FAKE_CLOSE_FAILS) || (c1 === 'agents' && c2 === 'wait' && process.env.FAKE_WAIT_FAILS)) { process.stderr.write('fake: host service unavailable'); process.exit(1); }
 if (c1 === 'terminals' && c2 === 'close') { fs.writeFileSync(path.join(ROOT, `closed-${flag('terminal')}`), ''); out(''); }
-// The driver's nudges. One about an invalid verdict gets the verdict rewritten, as an agent would. noverdict's never does.
+// The driver's nudges. One about an invalid verdict gets the verdict rewritten, as an agent would. noverdict's never does:
+// with `send --wait`, its first author doesn't react, its second stops to ask the human something, and its third exits.
 if (c1 === 'terminals' && c2 === 'send') {
   const text = flag('text'); fs.appendFileSync(path.join(ROOT, 'sent.log'), text + '\n');
   const rel = text.match(/verdict file (\S+) is invalid/)?.[1];
@@ -59,7 +68,16 @@ if (c1 === 'terminals' && c2 === 'send') {
     const offered = text.match(/"target" must be one of ([\w, -]+) for a revert/)?.[1].split(', '); // a bad target becomes the nearest one offered
     fs.writeFileSync(rewrite, JSON.stringify({ file, text: JSON.stringify({ summary: 'rewritten after a nudge', ...JSON.parse(fs.readFileSync(file)), ...(offered ? { target: offered.at(-1) } : {}) }) }));
   }
-  out('');
+  if (/^You stopped without writing /.test(text) && fs.existsSync(held)) fs.renameSync(held, rewrite);
+  if (!a.includes('--wait')) { fs.writeFileSync(stale, ''); out(''); }
+  if (process.env.FAKE_MODE === 'noverdict') {
+    const k = +fs.readFileSync(path.join(ROOT, 'count-spec-author-0'), 'utf8');
+    if (k === 2) out({ terminalId: flag('terminal'), submitted: true, state: 'blocked' });
+    if (k === 3) fs.writeFileSync(gone, '');
+    process.stderr.write(k === 3 ? 'fake: the agent exited' : 'fake: the agent did not react'); process.exit(1);
+  }
+  answer();
+  out({ terminalId: flag('terminal'), submitted: true, state: 'idle' });
 }
 // The host's agents, each program a stub on the smoke's PATH, with a key set in front of it. glm wraps one, as a custom
 // agent's command can.
@@ -122,6 +140,7 @@ if (c1 === 'agents' && c2 === 'create') {
       if (M === 'specrevise' && k === 2) { w('src/stray.sh', 'echo stray\n'); venv(); } // outside spec's paths, mid-revision
       if (M === 'specrevise' && k === 1) fs.appendFileSync(claudeLocal, '}\n'); // the person's settings, half-saved when the driver takes its rules back
       verdict('advance');
+      if (!M && k === 1) { fs.writeFileSync(held, JSON.stringify({ file: path.join(dir, vrel), text: fs.readFileSync(path.join(dir, vrel), 'utf8') })); fs.rmSync(path.join(dir, vrel)); }
     },
     'spec-reviewer-1': () => {
       // Same commit, clean tree: only the branch gives it away. No author turn follows before the approval pause.
@@ -252,6 +271,7 @@ if (c1 === 'agents' && c2 === 'wait' && process.env.FAKE_MODE === 'watchfail') {
   if (key === 'review-reviewer-1') out('agents wait: garbled');
   if (key === 'review-reviewer-2') { execFileSync('sleep', ['2']); fs.writeFileSync(path.join(D.ws[flag('workspace')].dir, 'src/late-reviewer.txt'), 'written after the other reviewer failed\n'); }
 }
+if (c1 === 'agents' && c2 === 'wait' && fs.existsSync(gone)) { process.stderr.write('fake: the agent exited'); process.exit(1); }
 if (c1 === 'agents' && c2 === 'wait') out({ terminalId: flag('terminal'), state: 'idle', lastEventType: 'Stop' });
-if (c1 === 'agents' && c2 === 'explain') out({ state: process.env.FAKE_HOOKLESS ? 'none' : 'idle', because: 'fake', details: [], lastEventType: null, lastEventAt: null });
+if (c1 === 'agents' && c2 === 'explain') out({ state: process.env.FAKE_HOOKLESS ? 'none' : fs.existsSync(gone) ? 'exited' : 'idle', because: 'fake', details: [], lastEventType: null, lastEventAt: null });
 out('');

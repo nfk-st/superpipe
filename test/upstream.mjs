@@ -18,7 +18,7 @@ const USED = {
   'sessions close': ['local', 'workspace', 'session'],
   'terminals list': ['local', 'workspace'],
   'terminals read': ['local', 'workspace', 'terminal', 'max-lines'],
-  'terminals send': ['local', 'workspace', 'terminal', 'text'],
+  'terminals send': ['local', 'workspace', 'terminal', 'text', 'wait', 'until', 'timeout'],
   'terminals close': ['local', 'workspace', 'terminal'],
   'notifications show': ['body', 'sound', 'workspace', 'terminal'],
 };
