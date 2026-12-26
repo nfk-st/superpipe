@@ -21,7 +21,7 @@ export const head = async (dir: string) => (await git(dir, ['rev-parse', 'HEAD']
 /** Puts HEAD back on `branch` without touching the index or tree, so an agent's `git switch` can't take the run off it. */
 export const attach = (dir: string, branch: string) => git(dir, ['symbolic-ref', 'HEAD', `refs/heads/${branch}`]);
 
-/** Back to `sha`, discarding tracked and untracked changes. Ignored files (.pipeline/run) survive. */
+/** Back to `sha`, discarding tracked and untracked changes. Ignored files (.pipeline) survive. */
 export async function resetHard(dir: string, sha: string) {
   await git(dir, ['reset', '--hard', sha]);
   await git(dir, ['clean', '-fd']);

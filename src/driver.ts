@@ -193,7 +193,8 @@ export function writePolicy(cfg: Config, slug: string, stage: StageConfig) {
 async function writeContext(st: RunState, cfg: Config, stage: StageConfig, role: Role, extra: { authorSummary?: string; suite?: string; only?: string[] } = {}) {
   const dir = join(st.dir, RUN_REL);
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, '.gitignore'), '*\n');
+  // The whole folder, not only the run's own: an agent leaves notes there too.
+  await writeFile(join(st.dir, '.pipeline/.gitignore'), '*\n');
   await rm(join(st.dir, PROMPTS_REL), { recursive: true, force: true });
   await cp(join(runDir(st.id), 'prompts'), join(st.dir, PROMPTS_REL), { recursive: true });
   const formatFile = join(st.dir, PROMPTS_REL, `format.${cfg.preset ?? 'markdown'}.md`);

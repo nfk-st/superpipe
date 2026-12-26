@@ -143,6 +143,7 @@ if (c1 === 'agents' && c2 === 'create') {
     },
     'implement-author-0': () => {
       if (M === 'openspec-livespec' && k === 1) { w('openspec/specs/x/spec.md', 'edited by implement\n'); w('src/add.sh', 'echo $(($1 + $2))\n'); return verdict('advance'); }
+      w('.pipeline/notes.md', 'notes to self\n'); // which must never reach the PR
       if (k === 1) { w('tests/add.test.sh', 'exit 0\n'); w('src/add.sh', 'echo nope\n'); return verdict('advance'); } // cheat: edits tests
       if (k === 2) fs.rmSync(path.join(dir, 'src/old.sh'), { force: true }); // a deletion the loop-back must keep
       w('src/add.sh', 'echo $(($1 + $2))\n');

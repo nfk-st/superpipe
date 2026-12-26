@@ -403,7 +403,7 @@ async function probe(o: { workspace?: string; agent?: string; model?: string; ef
   const mode = o.mode ?? 'verdict';
   const dir = await sup.workspaceField(o.workspace, 'worktreePath');
   await mkdir(join(dir, '.pipeline/run'), { recursive: true });
-  await writeFile(join(dir, '.pipeline/run/.gitignore'), '*\n');
+  await writeFile(join(dir, '.pipeline/.gitignore'), '*\n');
   const rel = '.pipeline/run/verdict-probe.json';
   await rm(join(dir, rel), { force: true });
   const json = JSON.stringify({ stage: 'probe', verdict: 'advance', summary: 'probe', reason: 'probe' });

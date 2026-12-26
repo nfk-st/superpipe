@@ -46,7 +46,7 @@ One Paradev workspace (one worktree) per run. The template's stages run one afte
 
 At `start`, the driver resolves the repo's config and freezes it and the prompts into the run's folder. It then runs the profile's `setup` in the new worktree. For each stage it:
 
-1. **Writes the context.** It copies the frozen prompts into the worktree's self-ignoring `.pipeline/run/prompts/`, and writes `.pipeline/run/context.md`: the brief, the stage, its writable paths, the spec format, your notes, the run's history, and anything the stage must address first.
+1. **Writes the context.** It copies the frozen prompts into the worktree's `.pipeline/run/prompts/`, where git ignores everything under `.pipeline/`, and writes `.pipeline/run/context.md`: the brief, the stage, its writable paths, the spec format, your notes, the run's history, and anything the stage must address first.
 2. **Launches the stage's author** with `paradev agents create`. The author reads the contract, the repo's instruction file (`AGENTS.md` or `CLAUDE.md`), the stage's prompt and the context, in that order.
 3. **Watches it** until it writes a verdict: `advance`, `revert` with a target stage, or `blocked`. An agent that goes idle without one gets one nudge. When Paradev reports one waiting for input, you get a desktop notification, and its clock stops meanwhile.
 4. **Settles the turn, whatever its outcome.** Files the stage may not write go back to how they were when the stage started, and everything else becomes the stage's one commit. An author that touched such files and meant to advance loses an attempt, and its retry is told which files.
