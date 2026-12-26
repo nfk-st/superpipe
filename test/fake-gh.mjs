@@ -65,9 +65,9 @@ if (a[0] === 'pr' && a[1] === 'view') {
   // steward-steer: CI never finishes on ship's head, so the watch waits until the human steers the run back to
   // implement. The head that follows passes CI, and the PR merges.
   if (M === 'steward-steer') pr(h === 1 ? { statusCheckRollup: [test()] } : n === 1 ? { statusCheckRollup: [test('SUCCESS')] } : { state: 'MERGED' });
-  // steward-idle: the first read finds someone else's push, and the second comes with a warning on stderr, which
-  // the driver reads interleaved. The third fails to read the comments. After that, CI passes and nobody merges.
-  if (M === 'steward-idle' && V.reads === 2) process.stdout.write('! gh: something to warn about\n');
+  // steward-idle: every read comes with a warning on stderr. The first finds someone else's push, and the third fails
+  // to read the comments. After that, CI passes and nobody merges.
+  if (M === 'steward-idle') process.stderr.write('! gh: something to warn about\n');
   if (M === 'steward-idle') pr(V.reads === 1 ? { headRefOid: 'dead'.repeat(10) } : { statusCheckRollup: [test('SUCCESS'), lint('SUCCESS')] });
   // steward: on ship's head, lint fails while the test job is still running, then that fails too. A cancelled docs
   // job isn't a failure. The steward's fix is reported late at first, as GitHub can lag a push, then passes on a second

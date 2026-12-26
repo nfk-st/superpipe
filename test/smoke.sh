@@ -643,7 +643,7 @@ case "${FAKE_MODE:-}" in
     expect "someone else's push to the PR paused the run at steward" paused_at steward
     expect 'saying so' jq -e '.pause.message | contains("someone else pushed")' $R/state.json
     pipeline resume $ID 2>&1 | tee -a $T/resume.log
-    expect "a gh warning in the PR's JSON and a failed read of its comments were each retried, and a PR that passes CI and never merges paused the run once the watch ran out" jq -e '.current == "steward" and .status == "paused" and (.pause.message | startswith("Watched the PR for 0.00002 day(s)"))' $R/state.json
+    expect "a warning from gh on every read did no harm, a failed read of the PR's comments was retried, and a PR that passes CI and never merges paused the run once the watch ran out" jq -e '.current == "steward" and .status == "paused" and (.pause.message | startswith("Watched the PR for 0.00002 day(s)"))' $R/state.json
     expect 'with no steward visit for CI that passed' test ! -e $FAKE_ROOT/count-steward-author-0
     READS=$(jq .reads $T/gh-views.json)
     pipeline resume $ID 2>&1 | tee -a $T/resume.log

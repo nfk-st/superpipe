@@ -829,7 +829,12 @@ async function finish(st: RunState, summary: string) {
   await sup.notify(`${st.slug}: done`, summary, { workspaceId: st.workspaceId });
 }
 
-const gh = (st: RunState, args: string[]) => g.sh(['gh', ...args].map((a) => `'${a.replaceAll("'", `'\\''`)}'`).join(' '), st.dir);
+/** `output` is gh's answer alone if it succeeded, without any warning it printed beside it, and otherwise why it failed. */
+const gh = (st: RunState, args: string[]): Promise<{ code: number; output: string }> =>
+  promisify(execFile)('gh', args, { cwd: st.dir, timeout: 120_000, maxBuffer: 64 << 20 }).then(
+    (r) => ({ code: 0, output: r.stdout }),
+    (e) => ({ code: 1, output: e.killed ? 'no answer in 120s' : e.stderr || e.message }),
+  );
 
 /** After a rebase, the push may replace the PR's head, but only the head the driver rebased from: any other is someone else's push. */
 const push = (st: RunState) =>
@@ -888,7 +893,7 @@ function newestChecks(rollup: Record<string, string>[]): Check[] {
 
 type Watched = { kind: 'ended'; message: string } | { kind: 'pause'; message: string } | { kind: 'event'; ci?: string; feedback: string[] };
 
-/** A `gh` call's JSON, if it succeeded and printed nothing else. The output carries gh's stderr too, so a warning makes it unreadable. */
+/** A `gh` call's JSON, if it succeeded and printed any. */
 async function ghJson(st: RunState, args: string[]): Promise<{ json?: any; output: string }> {
   const r = await gh(st, args);
   try {
