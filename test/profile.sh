@@ -136,8 +136,9 @@ expect 'into a file named for the whole remote' cmp -s $T/good.json $NEW
 expect "it started the operator's profileAgent" test "$(cat $C/name)" = codex
 expect 'which gets the prompt as its only argument' test "$(cat $C/argc)" = 1
 expect "and runs in the repo's main checkout" test "$(cat $C/cwd)" = "$(cd $REPO && pwd -P)"
-expect 'and the prompt names the file to write and the README' test "$(sed -n 1,2p $C/prompt)" = "Write the profile to: $NEW
-superpipe's README, whose \"Profiles\" section documents every field: $P/README.md"
+expect 'and the prompt names the file to write and the reference' test "$(sed -n 1,2p $C/prompt)" = "Write the profile to: $NEW
+superpipe's reference, whose \"Profiles\" section documents every field: $P/docs/reference.md"
+expect 'which has that section' grep -qx '## Profiles' $P/docs/reference.md
 expect 'and carries prompts/profile.md' grep -qF '# Write a superpipe profile' $C/prompt
 expect 'with nothing to start from' bash -c "! grep -q '^Start from' $C/prompt"
 

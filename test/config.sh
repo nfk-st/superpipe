@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `superpipe config`: what a profile, the operator's config and a template resolve to, and what each is refused for.
-# No Paradev, no network.
+# Then the refusals that need no run: an unknown run, a missing brief, an old Node. No Paradev, no network.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); P=$(dirname "$HERE"); T=$(mktemp -d)
 export PIPELINE_HOME=$T/home
@@ -87,6 +87,7 @@ alt badfatal config.json '. + { "fatalPhrases": ["quota", " "] }'
 expect 'an empty fatal phrase is refused, since it would match every screen' refused 'fatalPhrases must be a list of non-empty strings' using badfatal config --repo $REPO
 git remote set-url origin git@github.com:acme/other.git
 expect 'a repo with no profile for its remote is refused' refused 'whose "remote" is github.com/acme/other' pipeline config --repo $REPO
+expect 'saying how to make one' grep -qF "run \`superpipe profile --repo $REPO\`" $T/refused.log
 git remote set-url origin git@github.com:Acme/Widget.git
 
 # tpl <name> <template JSON>: a home whose operator picks that template, which lives in the home.
@@ -117,6 +118,16 @@ tpl amber '{ "stages": [ { "id": "implement", "author": { "agent": "codex" }, "g
 expect 'and so is a gate other than red or green' refused 'has gate "amber"' using t-amber config --repo $REPO
 tpl tset '{ "stages": [ { "id": "implement", "author": { "agent": "codex" }, "writes": ["{paths.tset}"] } ] }'
 expect 'and so is a path the profile has no name for' refused 'uses {paths.tset}' using t-tset config --repo $REPO
+
+# What anyone can mistype, or not have yet, on the way to a first run.
+for c in status resume log; do expect "$c names a run that doesn't exist" refused "No run called nope in $H/runs." pipeline $c nope; done
+expect "start names a brief that doesn't exist" refused "Couldn't read the --brief file: ENOENT" pipeline start --slug x --brief $T/nope.md --repo $REPO
+mkdir $T/old-node && printf '#!/bin/sh\n[ "$1" = --version ] && echo v22.10.0 && exit\nexit 1\n' > $T/old-node/node && chmod +x $T/old-node/node
+old_node() { PATH=$T/old-node:$PATH pipeline "$@"; }
+expect "a Node that can't run TypeScript is refused, naming its version" refused 'superpipe needs Node 22.18 or later, and `node` here is v22.10.0.' old_node config --repo $REPO
+mkdir $T/no-node && for c in sh dirname realpath; do ln -s "$(command -v $c)" $T/no-node/$c; done
+no_node() { PATH=$T/no-node pipeline "$@"; }
+expect 'and so is none at all' refused "there's no \`node\` on your PATH" no_node config --repo $REPO
 
 echo "$fails failed"
 [ "$fails" = 0 ]

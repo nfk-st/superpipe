@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every smoke configuration, test/config.sh, test/profile.sh and test/pr-reading.test.mjs, JOBS at a time (default 8), with a pass/fail table. Exits non-zero if any fails.
+# Every smoke configuration, test/config.sh, test/profile.sh, test/demo.sh and the test/*.test.mjs files, JOBS at a time (default 8), with a pass/fail table. Exits non-zero if any fails.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 CONFIGS=(
@@ -41,7 +41,9 @@ CONFIGS=(
   'steward-steer FAKE_MODE=steward-steer'
   'config'
   'profile'
+  'demo'
   'pr-reading'
+  'check-target'
 )
 
 # --one <index>: a single configuration, as the xargs below starts it.
@@ -49,8 +51,8 @@ if [ "${1:-}" = --one ]; then
   read -r name vars <<< "${CONFIGS[$2]}"
   log=$LOGS/$name.log
   case $name in
-    config|profile) cmd=(bash "$HERE/$name.sh") ;;
-    pr-reading) cmd=(node --test --test-reporter=tap "$HERE/pr-reading.test.mjs") ;;
+    config|profile|demo) cmd=(bash "$HERE/$name.sh") ;;
+    pr-reading|check-target) cmd=(node --test --test-reporter=tap "$HERE/$name.test.mjs") ;;
     *) cmd=(bash "$HERE/smoke.sh") ;;
   esac
   # shellcheck disable=SC2086 # vars is a list of NAME=value words

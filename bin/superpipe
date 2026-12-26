@@ -1,3 +1,6 @@
 #!/bin/sh
+command -v node > /dev/null || { echo "superpipe needs Node 22.18 or later, and there's no \`node\` on your PATH." >&2; exit 1; }
+# An older Node would fail on src/cli.ts with a stack trace about its file extension.
+node -e 'process.exit(process.features.typescript ? 0 : 1)' || { echo "superpipe needs Node 22.18 or later, and \`node\` here is $(node --version 2>&1). Upgrade it, then try again." >&2; exit 1; }
 # The real path, because `npm link` puts a symlink to this file on PATH.
 exec node "$(dirname "$(dirname "$(realpath "$0")")")/src/cli.ts" "$@"

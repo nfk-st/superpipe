@@ -6,16 +6,16 @@ import { basename, delimiter, join, resolve } from 'node:path';
 import { parseArgs, promisify, stripVTControlCharacters } from 'node:util';
 import * as g from './git.ts';
 import * as sup from './paradev.ts';
-import { CMD, freezeConfig, frozenConfig, resolveConfig, runDir } from './config.ts';
+import { CMD, freezeConfig, frozenConfig, readJson, resolveConfig, runDir } from './config.ts';
 import { buildProfile, checkProfile, exportProfile, importProfile } from './profile.ts';
-import { checkPrompts, claimRun, drive, driverCommit, freezePrompts, labelOf, liveDriver, load, resume as resumeRun, save, setUp } from './driver.ts';
+import { checkPrompts, checkRunExists, checkTarget, claimRun, drive, driverCommit, freezePrompts, labelOf, liveDriver, load, resume as resumeRun, save, setUp } from './driver.ts';
 import { supervise } from './supervise.ts';
 import type { AgentSpec, Config, RunState, Verdict } from './types.ts';
 
 const USAGE = `
 ${CMD} start  --slug <name> --brief <file.md> [--repo <path>] [--branch <name>]
 ${CMD} resume <run-id> [--approve] [--note "..."] [--goto <stage>]
-${CMD} steer  <run-id> --to <stage> [--note "..."]
+${CMD} steer  <run-id> --to <stage> [--approve] [--note "..."]
 ${CMD} status <run-id>
 ${CMD} log    <run-id> [--verdicts]
 ${CMD} config [--repo <path>]
@@ -93,12 +93,26 @@ function installed(program: string) {
   return (process.env.PATH ?? '').split(delimiter).some((d) => d && runnable(join(d, program)));
 }
 
+const CLAUDE_SETTINGS = process.env.PIPELINE_CLAUDE_SETTINGS ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json');
+
+/**
+ * Claude Code asks once per person, not per repo, whether to run with its permission prompts off, and like the trust
+ * prompt it asks before anything reports "needs input". Accepting writes this key. Managed settings can hold it too,
+ * where superpipe may not see it, so the error also says what to do if Claude Code doesn't ask.
+ */
+async function checkBypassAccepted(repo: string) {
+  // Parsed, because Claude Code ignores the whole file, acceptance and all, when it isn't valid JSON.
+  if (existsSync(CLAUDE_SETTINGS) && (await readJson(CLAUDE_SETTINGS)).skipDangerousModePermissionPrompt === true) return;
+  throw new Error(`You haven't accepted Claude Code's warning about running with its permission prompts off, so its stages would sit on that warning with nothing reporting it. Run \`claude --dangerously-skip-permissions\` in ${repo} once, accept what it asks, then try again. If it asks nothing, add "skipDangerousModePermissionPrompt": true to ${CLAUDE_SETTINGS}, or set PIPELINE_CLAUDE_SETTINGS if your Claude Code settings live elsewhere.`);
+}
+
 /**
  * Paradev types an agent's command into a shell. A missing program only prints "command not found" to a shell that
  * stays open, so each attempt stalls twice before failing: 178s at a 60s stall (measured 25 Dec), so about 25 minutes
  * at the default stall and attempts. Listing the agents also finds a Paradev that isn't running, before the base moves.
  */
-async function checkAgentsInstalled(cfg: Config) {
+async function checkAgents(repo: string, cfg: Config) {
+  if (!installed(sup.BIN)) throw new Error(`\`${sup.BIN}\` isn't on your PATH. The Paradev app installs it in ~/.paradev/bin: add that folder to your PATH, open a new terminal, then try again.`);
   const rows = await sup.agentsList().catch((e: Error) => {
     throw new Error(`Couldn't list Paradev's agents. Is the Paradev app open? ${e.message}`);
   });
@@ -109,6 +123,8 @@ async function checkAgentsInstalled(cfg: Config) {
     if (program && !installed(program)) {
       throw new Error(`The lineup uses ${row.label}, whose program \`${program}\` isn't on your PATH, so its stages would stall in a shell that says "command not found". Install it, or fix ${row.label}'s command in Paradev, then try again.`);
     }
+    const bypasses = / --(dangerously-skip-permissions|permission-mode[ =]bypassPermissions)\b/.test([row.command, ...(row.args ?? [])].join(' '));
+    if (program && basename(program) === 'claude' && bypasses) await checkBypassAccepted(repo);
   }
 }
 
@@ -282,12 +298,12 @@ async function start(o: { slug?: string; brief?: string; repo?: string; branch?:
   const cfg = await resolveConfig(repo);
   checkPrompts(cfg);
   warnSameModel(cfg);
-  const brief = await readFile(o.brief, 'utf8');
+  const brief = await readFile(o.brief, 'utf8').catch((e: Error) => { throw new Error(`Couldn't read the --brief file: ${e.message}`); });
   const baseBranch = cfg.ship?.baseBranch ?? (await g.defaultBranch(repo));
   const branch = o.branch ?? o.slug;
   await g.git(repo, ['check-ref-format', '--branch', branch]).catch(() => { throw new Error(`--branch ${branch} isn't a valid git branch name`); });
   if (/^#?\d+$/.test(branch)) throw new Error(`gh would take a branch called ${branch} for pull request ${branch.replace('#', '')}, so the run could watch the wrong PR. Name another with --branch, such as feat/${branch.replace('#', '')}.`);
-  await checkAgentsInstalled(cfg);
+  await checkAgents(repo, cfg);
   await checkGh(repo, cfg);
   await checkAgentTrust(repo, cfg);
   await checkModels(cfg);
@@ -327,7 +343,7 @@ async function resume(id: string, o: { approve?: boolean; note?: string; goto?: 
   // No stage runs before setup succeeds, so a config fixed after a failed setup still applies.
   const cfg = st.setupDone ? await frozenConfig(id) : await resolveConfig(st.repo);
   // A run can wait days for a human, long enough for an agent's program or gh's login to go.
-  await checkAgentsInstalled(cfg);
+  await checkAgents(st.repo, cfg);
   await checkGh(st.repo, cfg);
   const now = await driverCommit();
   if (!st.setupDone) {
@@ -353,23 +369,25 @@ async function resume(id: string, o: { approve?: boolean; note?: string; goto?: 
 }
 
 /** Stops the run's live driver, if it has one, and resumes the run at another stage in its place. */
-async function steer(id: string, o: { to?: string; note?: string }) {
+async function steer(id: string, o: { to?: string; note?: string; approve?: boolean }) {
   if (!o.to) throw new Error(USAGE);
   const st = await load(id);
-  // Checked before the driver is stopped, which a typo shouldn't do.
+  // Checked before the driver is stopped: a steer that resume would refuse should leave the run going.
   const cfg = st.setupDone ? await frozenConfig(id) : await resolveConfig(st.repo);
-  if (!cfg.stages.some((s) => s.id === o.to)) throw new Error(`--to must be one of ${cfg.stages.map((s) => s.id).join(', ')}`);
+  checkTarget(st, cfg, '--to', o.to, o.approve);
+  await checkAgents(st.repo, cfg);
+  await checkGh(st.repo, cfg);
   const pid = await liveDriver(id);
   if (pid) {
     // As Ctrl-C would: its handler exits and takes the pid file, and the resume settles whatever it was doing.
     // The driver can exit between the check and the kill; the wait below then finds no live driver and goes on.
     try { process.kill(pid, 'SIGINT'); } catch { /* it has already exited */ }
     for (const until = Date.now() + 30_000; await liveDriver(id); await new Promise((r) => setTimeout(r, 200))) {
-      if (Date.now() > until) throw new Error(`The driver (pid ${pid}) didn't stop within 30s. Stop it yourself, then run \`${CMD} resume ${id} --goto ${o.to}\`.`);
+      if (Date.now() > until) throw new Error(`The driver (pid ${pid}) didn't stop within 30s. Stop it yourself, then run \`${CMD} resume ${id} --goto ${o.to}${o.approve ? ' --approve' : ''}\`.`);
     }
     console.log(`Stopped the driver (pid ${pid}).`);
   }
-  await resume(id, { goto: o.to, note: o.note });
+  await resume(id, { goto: o.to, note: o.note, approve: o.approve });
 }
 
 async function status(id: string) {
@@ -377,7 +395,7 @@ async function status(id: string) {
   const pid = st.status === 'running' ? await liveDriver(id) : undefined;
   const driver = st.status !== 'running' ? '' : pid ? `, driven by pid ${pid}` : `, but no driver is running it: resume with \`${CMD} resume ${id}\``;
   console.log(`${st.id}: ${st.status} at ${st.current}${driver} (attempt ${st.attempts + 1}, ${st.transitions} stage runs since the run started or was last resumed)`);
-  console.log(`worktree ${st.dir}  branch ${st.branch}`);
+  console.log(`worktree ${st.dir}  branch ${st.branch}\nworkspace ${st.workspaceId}`);
   const cfg = st.setupDone ? await frozenConfig(id) : await resolveConfig(st.repo);
   const ids = cfg.stages.map((s) => s.id);
   const at = ids.indexOf(st.current);
@@ -391,6 +409,7 @@ async function status(id: string) {
 }
 
 async function showLog(id: string, o: { verdicts?: boolean }) {
+  checkRunExists(id);
   for (const line of (await readFile(join(runDir(id), 'log.jsonl'), 'utf8')).split('\n').filter(Boolean)) {
     let e: { ts: string; stage: string; msg: string; verdict?: Verdict };
     // A crash mid-append can leave a cut line: show it raw rather than lose the whole log to it.
@@ -457,6 +476,9 @@ async function main() {
     },
   });
   const [cmd, id] = positionals;
+  // Ignored, either would leave `resume --approve` to approve a run the human meant to send elsewhere.
+  if (cmd === 'resume' && values.to !== undefined) throw new Error('resume takes --goto <stage>, not --to.');
+  if (cmd === 'steer' && values.goto !== undefined) throw new Error('steer takes --to <stage>, not --goto.');
   if (cmd === 'start') return start(values);
   if (cmd === 'resume' && id) return resume(id, values);
   if (cmd === 'steer' && id) return steer(id, values);

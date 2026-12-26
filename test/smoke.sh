@@ -10,6 +10,7 @@ git remote add origin git@github.com:Acme/Widget.git
 # Agent trust, keyed by the main checkout's real path.
 export PIPELINE_CLAUDE_CONFIG=$T/claude.json PIPELINE_CODEX_CONFIG=$T/codex.toml PIPELINE_AGY_CONFIG=$T/agy.json
 echo "{ \"projects\": { \"$(pwd -P)\": { \"hasTrustDialogAccepted\": true } } }" > $PIPELINE_CLAUDE_CONFIG && echo '{ "projects": {} }' > $T/claude-untrusted.json
+export PIPELINE_CLAUDE_SETTINGS=$T/claude-settings.json && echo '{ "skipDangerousModePermissionPrompt": true }' > $PIPELINE_CLAUDE_SETTINGS && echo '{ "skipDangerousModePermissionPrompt": false }' > $T/claude-unaccepted.json
 printf '[projects."%s"]\ntrust_level = "trusted"\n' "$(pwd -P)" > $PIPELINE_CODEX_CONFIG
 printf 'model = "x"\n\n[projects."%s"]\ntrust_level = "trusted"\n' "$(dirname "$(pwd -P)")" > $T/codex-untrusted.toml # a trusted parent must not count
 ln -s "$(pwd -P)" $T/repo-link && echo "{ \"trustedWorkspaces\": [\"$T/repo-link\"] }" > $PIPELINE_AGY_CONFIG # matched by its real path
@@ -222,6 +223,19 @@ claude_untrusted() { PIPELINE_CLAUDE_CONFIG=$T/claude-untrusted.json pipeline "$
 codex_untrusted() { PIPELINE_CODEX_CONFIG=$T/codex-untrusted.toml pipeline "$@"; }
 codex_missing() { PIPELINE_CODEX_CONFIG=$T/no-codex.toml pipeline "$@"; }
 expect 'a repo Claude Code has not trusted is refused' refused "Claude Code hasn't trusted" claude_untrusted start --slug demo --brief $T/brief.md --repo $REPO
+claude_unaccepted() { PIPELINE_CLAUDE_SETTINGS=$T/$1 pipeline start --slug demo --brief $T/brief.md --repo $REPO; }
+expect "and so is one whose operator hasn't accepted Claude Code's warning about running without permission prompts" refused "Run \`claude --dangerously-skip-permissions\` in $REPO once" claude_unaccepted claude-unaccepted.json
+expect 'or has no Claude Code settings file' refused "Run \`claude --dangerously-skip-permissions\` in $REPO once" claude_unaccepted no-claude-settings.json
+echo '{ "skipDangerousModePermissionPrompt": true, }' > $T/claude-broken.json
+expect "or one that isn't valid JSON, which Claude Code would ignore" refused "claude-broken.json isn't valid JSON" claude_unaccepted claude-broken.json
+only() { cp -R $T/run $T/run-only-$1 && jq "walk(if type == \"object\" and .agent then .agent = \"$1\" | del(.model, .effort) else . end)" $T/run/templates/smoke.json > $T/run-only-$1/templates/smoke.json; }
+only glm && only codex
+expect 'or whose only Claude Code is a custom agent' refused 'Run `claude --dangerously-skip-permissions`' env PIPELINE_CLAUDE_SETTINGS=$T/claude-unaccepted.json PIPELINE_HOME=$T/run-only-glm $T/bin/superpipe start --slug demo --brief $T/brief.md --repo $REPO
+expect 'which a lineup with no Claude Code never needs' refused "Codex hasn't trusted" env PIPELINE_CLAUDE_SETTINGS=$T/claude-unaccepted.json PIPELINE_CODEX_CONFIG=$T/codex-untrusted.toml PIPELINE_HOME=$T/run-only-codex $T/bin/superpipe start --slug demo --brief $T/brief.md --repo $REPO
+mkdir $T/claude-dir && cp $PIPELINE_CLAUDE_SETTINGS $T/claude-dir/settings.json
+expect 'and which counts from CLAUDE_CONFIG_DIR' refused "Codex hasn't trusted" env -u PIPELINE_CLAUDE_SETTINGS CLAUDE_CONFIG_DIR=$T/claude-dir PIPELINE_CODEX_CONFIG=$T/codex-untrusted.toml $T/bin/superpipe start --slug demo --brief $T/brief.md --repo $REPO
+no_paradev() { PARADEV_BIN=no-such-paradev pipeline "$@"; }
+expect 'and so is a start with no paradev command, saying so' refused "\`no-such-paradev\` isn't on your PATH" no_paradev start --slug demo --brief $T/brief.md --repo $REPO
 expect 'and so is one only a parent of which Codex trusts' refused "Codex hasn't trusted" codex_untrusted start --slug demo --brief $T/brief.md --repo $REPO
 expect 'and a lineup using Codex where it has no config at all' refused 'has never trusted a repo on this machine' codex_missing start --slug demo --brief $T/brief.md --repo $REPO
 cp -R $T/run $T/run-badmodel && jq '(.stages[] | select(.id == "tests")).author.model = "gpt-6-nope"' $T/run/templates/smoke.json > $T/run-badmodel/templates/smoke.json
@@ -390,9 +404,15 @@ fi
 expect "on its own branch, though spec's reviewer switched to another" test "$(git -C $WT branch --show-current)" = $BR
 expect 'naming the stage it goes on to' jq -e '.pause.kind == "approval" and (.pause.message | contains("go on to tests"))' $R/state.json
 pipeline status $ID > $T/status.log
+expect 'status names the workspace, which cleaning up needs' grep -qxF "workspace $(jq -r .workspaceId $R/state.json)" $T/status.log
 expect 'status marks the paused stage, after spec, done, and before tests, to come' test "$(grep -B1 -A1 -x '  ⏸ approve-spec' $T/status.log)" = $'  ✓ spec\n  ⏸ approve-spec\n  · tests'
 expect 'resume without --approve is refused' refused 'Pass --approve' pipeline resume $ID
 expect 'a --goto to a stage the template lacks is refused' refused "--goto must be one of $(jq -r '[.stages[].id] | join(", ")' $T/run/templates/smoke.json)" pipeline resume $ID --goto nowhere
+expect 'and so is one ahead, past this approval' refused '--goto implement would skip approve-spec' pipeline resume $ID --goto implement
+expect 'or a steer there' refused '--to implement would skip approve-spec' pipeline steer $ID --to implement
+expect "an --approve with steer's --to is refused, not taken as an approval" refused 'resume takes --goto <stage>, not --to.' pipeline resume $ID --approve --to spec
+expect 'or with an empty --goto' refused '--goto must be one of' pipeline resume $ID --approve --goto ''
+expect "and so is resume's --goto with steer" refused 'steer takes --to <stage>, not --goto.' pipeline steer $ID --goto spec
 expect "resume refuses a lineup agent whose program has gone since start" refused "The lineup uses codex, whose program \`wrapped-cli\` isn't on your PATH" agent_missing resume $ID --approve
 expect 'leaving the run paused for approval' paused_at approve-spec
 jq '.driverCommit = "0000000000000000000000000000000000000000"' $R/state.json > $T/state.json && mv $T/state.json $R/state.json
@@ -423,6 +443,8 @@ case "${FAKE_MODE:-}" in
     expect 'and the stages before it done' test "$(grep -c '^  ✓ ' $T/status.log)" = 6
     IV=$(( $(cat $FAKE_ROOT/count-implement-author-0) + 1 ))
     expect 'steer refuses a stage the template lacks' refused '--to must be one of' pipeline steer $ID --to nowhere
+    unaccepted_steer() { PIPELINE_CLAUDE_SETTINGS=$T/claude-unaccepted.json pipeline steer $ID --to implement; }
+    expect "or one whose resume would be refused for its agents" refused 'Run `claude --dangerously-skip-permissions`' unaccepted_steer
     expect 'leaving the driver running' test "$(cat $R/driver.pid)" = $PID -a -n "$(ps -p $PID -o pid=)"
     pipeline steer $ID --to implement --note 'mark add.sh as steered' 2>&1 | tee $T/steer.log
     CODE=0; wait $DRIVER || CODE=$?

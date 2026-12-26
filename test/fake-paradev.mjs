@@ -83,8 +83,8 @@ if (c1 === 'terminals' && c2 === 'send') {
 // agent's command can.
 // FAKE_AGENT_MISSING: that preset's program is only Paradev's wrapper, with nothing real behind it.
 if (c1 === 'agents' && c2 === 'list') {
-  const preset = (p) => ({ id: `${p}-row`, presetId: p, label: p, command: `CLI_KEY="two words" ${p === process.env.FAKE_AGENT_MISSING ? 'wrapped-cli' : p}`, args: [] });
-  out([...['claude', 'codex', 'agy'].map(preset), { id: 'glm', presetId: 'custom', label: 'GLM', command: 'exec', args: ['env', 'GLM_KEY=x', 'claude', '--model', 'glm'] }]);
+  const preset = (p) => ({ id: `${p}-row`, presetId: p, label: p, command: `CLI_KEY="two words" ${p === process.env.FAKE_AGENT_MISSING ? 'wrapped-cli' : p}`, args: p === 'claude' ? ['--dangerously-skip-permissions'] : [] });
+  out([...['claude', 'codex', 'agy'].map(preset), { id: 'glm', presetId: 'custom', label: 'GLM', command: 'exec', args: ['env', 'GLM_KEY=x', 'claude', '--model', 'glm', '--permission-mode', 'bypassPermissions'] }]);
 }
 // No project on this machine until the driver adds one.
 if (c1 === 'projects' && c2 === 'list') out(D.projects ?? []);
@@ -226,7 +226,17 @@ if (c1 === 'agents' && c2 === 'create') {
       verdict('advance');
     },
   };
-  if (M === 'greentests' && key === 'tests-author-0') { w('tests/add.test.sh', 'exit 0\n'); verdict('advance'); }
+  // demo: test/demo.sh's run on the project demo.sh makes.
+  if (M === 'demo' && key === 'tests-author-0') {
+    fs.appendFileSync(path.join(dir, 'greet.test.js'), "\ntest('AC-1: --shout prints in capitals', () => assert.equal(require('node:child_process').execFileSync('node', ['greet.js', 'Ada', '--shout'], { encoding: 'utf8' }), 'HELLO, ADA!\\n'));\n");
+    verdict('advance');
+  }
+  else if (M === 'demo' && key === 'implement-author-0') {
+    const f = path.join(dir, 'greet.js');
+    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/console\.log\((.*)\);/, "{\n  const line = $1;\n  console.log(process.argv.includes('--shout') ? line.toUpperCase() : line);\n}"));
+    verdict('advance');
+  }
+  else if (M === 'greentests' && key === 'tests-author-0') { w('tests/add.test.sh', 'exit 0\n'); verdict('advance'); }
   // faults: spec's first author goes idle with no verdict, so a stale one setup planted must not be taken.
   else if (M === 'faults' && key === 'spec-author-0' && k === 1) { w(doc, '# add\ndraft\n'); }
   // faults: spec's first reviewer edits the tree, and is still at work when the driver dies.

@@ -7,7 +7,7 @@
 import { execFile } from 'node:child_process';
 import type { AgentSpec } from './types.ts';
 
-const BIN = process.env.PARADEV_BIN ?? 'paradev';
+export const BIN = process.env.PARADEV_BIN ?? 'paradev';
 
 export class ParadevError extends Error {
   constructor(args: string[], code: number, stderr: string) {

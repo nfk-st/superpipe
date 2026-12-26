@@ -70,7 +70,7 @@ export async function findProfile(repo: string): Promise<{ file: string; profile
   });
   const want = remoteKey(origin);
   const hit = await firstMatch(want);
-  if (!hit) throw new Error(`No profile in ${PERSONAL_REPOS} whose "remote" is ${want}, the origin of ${repo}.`);
+  if (!hit) throw new Error(`No profile in ${PERSONAL_REPOS} whose "remote" is ${want}, the origin of ${repo}. To make one, run \`${CMD} profile --repo ${repo}\`.`);
   return hit;
 }
 

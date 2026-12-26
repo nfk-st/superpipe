@@ -56,6 +56,9 @@ const claude = readFileSync(process.env.CLAUDE_BIN).toString('latin1');
 const missing = deny.filter((name) => !claude.includes(name));
 if (missing.length) problems.push(`Claude Code ${process.env.CLAUDE_VERSION ?? '(local)'} no longer mentions ${missing.join(', ')}, which the driver's deny rules name (driver.ts CLAUDE_DENY). A renamed tool slips its deny rule.`);
 
+// Without it, `start` would refuse everyone who uses Claude Code.
+if (!claude.includes('skipDangerousModePermissionPrompt')) problems.push(`Claude Code ${process.env.CLAUDE_VERSION ?? '(local)'} no longer mentions skipDangerousModePermissionPrompt, the setting \`start\` reads (cli.ts checkBypassAccepted).`);
+
 for (const [url, keys] of Object.entries(TRUST)) {
   const r = await fetch(url);
   if (!r.ok) { problems.push(`Couldn't read ${url} (${r.status}). If it moved, find the trust keys' new home.`); continue; }

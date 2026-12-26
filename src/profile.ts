@@ -26,7 +26,7 @@ export async function buildProfile(repo: string) {
   const lastCheck = join(CHECKS, `${remoteSlug(origin)}.log`);
   const prompt = [
     `Write the profile to: ${target}`,
-    `superpipe's README, whose "Profiles" section documents every field: ${join(ROOT, 'README.md')}`,
+    `superpipe's reference, whose "Profiles" section documents every field: ${join(ROOT, 'docs', 'reference.md')}`,
     ...(current ? [`Start from the current profile: ${current.file}`] : []),
     ...(existsSync(lastCheck) ? [`The last \`${CMD} profile check\` failed. Its log: ${lastCheck}`] : []),
     '',

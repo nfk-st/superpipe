@@ -47,7 +47,12 @@ export async function freezePrompts(id: string) {
   for (const d of PROMPT_DIRS) if (existsSync(d)) await cp(d, to, { recursive: true });
 }
 
+export function checkRunExists(id: string) {
+  if (!existsSync(runDir(id))) throw new Error(`No run called ${id} in ${dirname(runDir(id))}. List that folder to see your runs.`);
+}
+
 export async function load(id: string): Promise<RunState> {
+  checkRunExists(id);
   const st = JSON.parse(await readFile(join(runDir(id), 'state.json'), 'utf8'));
   if (st.version !== 2) throw new Error(`Run ${id} was saved in another shape (version ${st.version ?? 1}), so ${CMD} can't resume it. Finish it with the superpipe that started it, or archive its workspace.`);
   return st;
@@ -723,10 +728,17 @@ async function keepHumanEdits(st: RunState, p: Pause) {
   await log(st, `kept what the human changed while the run was paused${edited.length ? `, committing ${g.firstTen(edited)}` : ''}`);
 }
 
+/** Refuses to send the run to a stage the template lacks, or ahead past an approval without --approve: past approve-ship, a mistyped stage would push work nobody approved. */
+export function checkTarget(st: RunState, cfg: Config, flag: '--goto' | '--to', target: string, approve?: boolean) {
+  if (idx(cfg, target) < 0) throw new Error(`${flag} must be one of ${cfg.stages.map((s) => s.id).join(', ')}`);
+  const skipped = cfg.stages.slice(idx(cfg, st.current), idx(cfg, target)).filter((s) => s.human).map((s) => s.id);
+  if (skipped.length && !approve) throw new Error(`${flag} ${target} would skip ${skipped.join(' and ')}, where the run waits for your approval. To go there anyway, add --approve.`);
+}
+
 /** A human picking a run up: after an approval or escalation pause, after a crash, or to send it to another stage. */
 export async function resume(st: RunState, cfg: Config, o: { approve?: boolean; note?: string; goto?: string }) {
   const p = st.pause;
-  if (o.goto && idx(cfg, o.goto) < 0) throw new Error(`--goto must be one of ${cfg.stages.map((s) => s.id).join(', ')}`);
+  if (o.goto !== undefined) checkTarget(st, cfg, '--goto', o.goto, o.approve); // an empty one too, as from an unset shell variable
   if (p?.kind === 'approval' && !o.approve && !o.goto) throw new Error(`Paused for approval: ${p.message}\nPass --approve, or --goto <stage> --note "..." to send the run elsewhere.`);
   if (o.note) st.notes.push(o.note);
   // An agent the last driver launched may still be at work, and would edit the tree under the next one.
