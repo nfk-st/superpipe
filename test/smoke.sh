@@ -326,6 +326,8 @@ expect "or an effort that model doesn't take, read from the ids' suffixes" refus
 expect 'or any effort on a model listed without one' refused 'It takes: none.' using run-agy-noeffort start --slug demo --brief $T/brief.md --repo $REPO
 expect "and where agy can't list its models, as when logged out, rather than only warning" refused 'Run `agy login`, then start again.' agy_logged_out start --slug demo --brief $T/brief.md --repo $REPO
 expect 'a malformed --branch is refused' refused "isn't a valid git branch name" pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch 'feat/..demo'
+expect 'and so is a slug whose branch gh would read as a PR number' refused 'would take a branch called 142 for pull request 142' pipeline start --slug 142 --brief $T/brief.md --repo $REPO
+expect 'or a --branch it would' refused 'would take a branch called #142 for pull request 142' pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch '#142'
 agent_missing() { FAKE_AGENT_MISSING=codex pipeline "$@"; }
 expect "a lineup agent whose program is only Paradev's wrapper is refused" refused "The lineup uses codex, whose program \`wrapped-cli\` isn't on your PATH" agent_missing start --slug demo --brief $T/brief.md --repo $REPO
 cp -R $T/run $T/run-noagent && jq '(.stages[] | select(.id == "review")).reviewers += [{ "agent": "nope" }]' $T/run/templates/smoke.json > $T/run-noagent/templates/smoke.json

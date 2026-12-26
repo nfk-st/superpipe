@@ -288,6 +288,7 @@ async function start(o: { slug?: string; brief?: string; repo?: string; branch?:
   const baseBranch = cfg.ship?.baseBranch ?? (await g.defaultBranch(repo));
   const branch = o.branch ?? o.slug;
   await g.git(repo, ['check-ref-format', '--branch', branch]).catch(() => { throw new Error(`--branch ${branch} isn't a valid git branch name`); });
+  if (/^#?\d+$/.test(branch)) throw new Error(`gh would take a branch called ${branch} for pull request ${branch.replace('#', '')}, so the run could watch the wrong PR. Name another with --branch, such as feat/${branch.replace('#', '')}.`);
   await checkAgentsInstalled(cfg);
   await checkGh(repo, cfg);
   await checkAgentTrust(repo, cfg);

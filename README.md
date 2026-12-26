@@ -265,7 +265,7 @@ superpipe resume <id> --goto spec --note "AC-4 is wrong: totals exclude tax"
 superpipe steer <id> --to implement --note "the saved-reports row has no CSV button"
 ```
 
-The run's branch is the slug unless `--branch` names one in the repo's own convention, such as `feature/WID-142-csv-export`. The driver pushes and opens the PR from it, so pick it at `start`: renaming a pushed branch on GitHub closes its open PR. `start` refuses a branch that already has a Paradev workspace: resume that run, or archive the workspace first.
+The run's branch is the slug unless `--branch` names one in the repo's own convention, such as `feature/WID-142-csv-export`. The driver pushes and opens the PR from it, so pick it at `start`: renaming a pushed branch on GitHub closes its open PR. `start` refuses a branch that already has a Paradev workspace: resume that run, or archive the workspace first. It also refuses one that's only a number, which `gh` would take for a PR.
 
 **If the repo's commit subjects carry a scope, name it in the brief,** for example "Commit scope: `reports`". Otherwise each author guesses one from the code's history.
 
