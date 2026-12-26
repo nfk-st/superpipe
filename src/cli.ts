@@ -10,7 +10,7 @@ import { CMD, freezeConfig, frozenConfig, resolveConfig, runDir } from './config
 import { buildProfile, checkProfile, exportProfile, importProfile } from './profile.ts';
 import { checkPrompts, claimRun, drive, driverCommit, freezePrompts, labelOf, liveDriver, load, resume as resumeRun, save, setUp } from './driver.ts';
 import { supervise } from './supervise.ts';
-import type { AgentSpec, Config, RunState } from './types.ts';
+import type { AgentSpec, Config, RunState, Verdict } from './types.ts';
 
 const USAGE = `
 ${CMD} start  --slug <name> --brief <file.md> [--repo <path>] [--branch <name>]
@@ -388,7 +388,9 @@ async function status(id: string) {
 
 async function showLog(id: string, o: { verdicts?: boolean }) {
   for (const line of (await readFile(join(runDir(id), 'log.jsonl'), 'utf8')).split('\n').filter(Boolean)) {
-    const e = JSON.parse(line);
+    let e: { ts: string; stage: string; msg: string; verdict?: Verdict };
+    // A crash mid-append can leave a cut line: show it raw rather than lose the whole log to it.
+    try { e = JSON.parse(line); } catch { console.log(line); continue; }
     if (o.verdicts && !e.verdict) continue;
     console.log(`${e.ts.slice(5, 19)} ${e.stage.padEnd(12)} ${e.msg}`);
     if (e.verdict?.reason) console.log(`  reason: ${e.verdict.reason}`);
