@@ -298,7 +298,7 @@ async function start(o: { slug?: string; brief?: string; repo?: string; branch?:
   const projectId = await resolveProject(repo);
 
   const ws = await sup.workspaceCreate({ projectId, name: o.slug, branch, baseBranch });
-  if (ws.alreadyExists) throw new Error(`A workspace for ${branch} already exists. Resume its run, or archive it first.`);
+  if (ws.alreadyExists) throw new Error(`A workspace for ${branch} already exists. Resume its run, or start on another --branch. To start over on this one, delete the workspace with \`paradev workspaces delete ${ws.id} --local\`, which loses its uncommitted changes for good, then its branch with \`git -C ${repo} branch -D ${branch}\`. Archiving isn't enough: start would bring the workspace back.`);
   const dir = await sup.workspaceField(ws.id, 'worktreePath');
   const baseSha = await g.head(dir);
   const first = cfg.stages[0].id;

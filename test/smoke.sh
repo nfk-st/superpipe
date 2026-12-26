@@ -836,6 +836,7 @@ expect 'the launch prompt names CLAUDE.md' grep -q '^2\. CLAUDE\.md$' "$C"
 expect 'context.md has a Spec format section' grep -q '^## Spec format$' "$C"
 expect 'setup ran and logged' grep -q installing "$R/artifacts/setup.log"
 expect 'a second start for the same slug is refused, as its workspace exists' refused 'already exists' pipeline start --slug demo --brief $T/brief.md --repo $REPO
+expect 'naming the workspace to delete to start over' grep -qF 'paradev workspaces delete ws1 --local' $T/refused.log
 expect 'and leaves no second run behind' test "$(ls $PIPELINE_HOME/runs | wc -l)" -eq 1
 expect 'resuming the finished run is refused' refused 'already done' pipeline resume $ID
 if [ "${FAKE_MODE:-}" = noignore ]; then

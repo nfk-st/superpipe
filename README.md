@@ -252,7 +252,16 @@ superpipe resume <id> --goto spec --note "AC-4 is wrong: totals exclude tax"
 superpipe steer <id> --to implement --note "the saved-reports row has no CSV button"
 ```
 
-The run's branch is the slug unless `--branch` names one in the repo's own convention, such as `feature/WID-142-csv-export`. The driver pushes and opens the PR from it, so pick it at `start`: renaming a pushed branch on GitHub closes its open PR. `start` refuses a branch that already has a Paradev workspace: resume that run, or archive the workspace first. It also refuses one that's only a number, which `gh` would take for a PR.
+The run's branch is the slug unless `--branch` names one in the repo's own convention, such as `feature/WID-142-csv-export`. The driver pushes and opens the PR from it, so pick it at `start`: renaming a pushed branch on GitHub closes its open PR. `start` refuses one that's only a number, which `gh` would take for a PR.
+
+**`start` also refuses a branch that already has a Paradev workspace.** Resume that run, or start on another `--branch`. To start over on the same branch, delete the workspace, then the branch:
+
+```bash
+paradev workspaces delete <ws-id> --local      # loses uncommitted changes, and can't be undone
+git -C <repo> branch -D <branch>               # loses commits that are nowhere else; left in place, the new run would start from them
+```
+
+Archiving isn't enough: asked for a workspace on that branch, Paradev restores the archived one ([workspaces.ts](https://github.com/ParadevAI/Paradev/blob/cli-v2.0.23/packages/host-service/src/trpc/router/workspaces/workspaces.ts), read 26 Dec 2026).
 
 **If the repo's commit subjects carry a scope, name it in the brief,** for example "Commit scope: `reports`". Otherwise each author guesses one from the code's history.
 
