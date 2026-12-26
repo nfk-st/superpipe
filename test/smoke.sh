@@ -553,6 +553,7 @@ case "${FAKE_MODE:-}" in
     expect "CI failing on the head that visit left unchanged still got a visit, as the visit answered only comments" section_has 'steward-author-0 #3' 'Address this first' "CI failed on the PR's head"
     expect 'along with the comment that came with it' section_has 'steward-author-0 #3' 'Address this first' '  > Any update on the negatives?'
     expect 'three visits in all' test "$(cat $FAKE_ROOT/count-steward-author-0)" = 3
+    expect 'after the first look, the comment lists were re-read with since' grep -qF -- '--slurp -f since=' $T/gh-calls
     expect 'the merged PR ended the run' grep -q '"msg":"PR merged: https://example.test/pr/1"' $R/log.jsonl ;;
   steward-rebase)
     B1=$(git -C $T/origin.git rev-parse main~3) B2=$(git -C $T/origin.git rev-parse main~2) B3=$(git -C $T/origin.git rev-parse main~1) B4=$(git -C $T/origin.git rev-parse main)

@@ -1127,10 +1127,14 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
         continue;
       }
     }
-    // Inline comments aren't in gh's PR JSON, and REST pages every list.
-    const lists = await Promise.all(
-      [`pulls/${pr.number}/reviews`, `pulls/${pr.number}/comments`, `issues/${pr.number}/comments`].map((p) => ghJson(st, ['api', `repos/{owner}/{repo}/${p}`, '--paginate', '--slurp'])),
-    );
+    // Inline comments aren't in gh's PR JSON, and REST pages every list. The two comment lists take `since`, so a
+    // long-lived PR re-reads only what changed since the last look; reviews have no such filter, but are few.
+    const since = watch.scannedAt ? ['-f', `since=${new Date(Date.parse(watch.scannedAt) - 60_000).toISOString()}`] : [];
+    const lists = await Promise.all([
+      ghJson(st, ['api', `repos/{owner}/{repo}/pulls/${pr.number}/reviews`, '--paginate', '--slurp']),
+      ghJson(st, ['api', `repos/{owner}/{repo}/pulls/${pr.number}/comments`, '--paginate', '--slurp', ...since]),
+      ghJson(st, ['api', `repos/{owner}/{repo}/issues/${pr.number}/comments`, '--paginate', '--slurp', ...since]),
+    ]);
     const user = viewer ? undefined : await ghJson(st, ['api', 'user']);
     viewer ??= user?.json?.login;
     const bad = lists.find((l) => !Array.isArray(l.json)) ?? (viewer ? undefined : user);
@@ -1140,6 +1144,8 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
       continue;
     }
     ghFailures = 0;
+    // Noted only once the whole read succeeded, so a failed read re-reads from before it next time.
+    watch.scannedAt = new Date().toISOString();
     const [reviews, inline, convo] = lists.map((l) => (l.json as any[][]).flat());
     const remarks = [
       ...reviews.filter((r) => r.body?.trim()).map((c) => ({ c, who: `Review by ${c.user?.login} (${c.state.toLowerCase().replace('_', ' ')})` })),

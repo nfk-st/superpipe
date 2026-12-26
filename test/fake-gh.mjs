@@ -8,7 +8,7 @@ if (a[0] === 'repo' && a[1] === 'view') {
   if (process.env.FAKE_GH_LOGGED_OUT) { process.stderr.write('You are not logged into any GitHub hosts. To log in, run: gh auth login\n'); process.exit(4); }
   say(JSON.stringify({ url: 'https://example.test/widget' }));
 }
-fs.appendFileSync(path.join(T, 'gh-calls'), `${a[0]} ${a[1]}\n`);
+fs.appendFileSync(path.join(T, 'gh-calls'), `${a.join(' ')}\n`);
 const open = path.join(T, 'pr-open'); const url = 'https://example.test/pr/1';
 if (a[0] === 'pr' && a[1] === 'list') say(fs.existsSync(open) ? url : '');
 if (a[0] === 'pr' && a[1] === 'create') { fs.writeFileSync(path.join(T, 'gh-args'), a.join('\n') + '\n'); fs.writeFileSync(open, ''); say(url); }
