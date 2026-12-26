@@ -358,7 +358,8 @@ async function steer(id: string, o: { to?: string; note?: string }) {
   const pid = await liveDriver(id);
   if (pid) {
     // As Ctrl-C would: its handler exits and takes the pid file, and the resume settles whatever it was doing.
-    process.kill(pid, 'SIGINT');
+    // The driver can exit between the check and the kill; the wait below then finds no live driver and goes on.
+    try { process.kill(pid, 'SIGINT'); } catch { /* it has already exited */ }
     for (const until = Date.now() + 30_000; await liveDriver(id); await new Promise((r) => setTimeout(r, 200))) {
       if (Date.now() > until) throw new Error(`The driver (pid ${pid}) didn't stop within 30s. Stop it yourself, then run \`${CMD} resume ${id} --goto ${o.to}\`.`);
     }
