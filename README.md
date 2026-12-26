@@ -281,7 +281,7 @@ The run's branch is the slug unless `--branch` names one in the repo's own conve
 
 **Edit the worktree while the run is paused, if you like.** Your changes become their own commit when you resume, and the stage carries on after them.
 
-`resume` refuses while another superpipe process is still driving the run. The driver's pid is in `driver.pid` in the run's folder until it exits. After a reboot or a `kill -9` that pid can belong to another process, and the error then tells you to delete the file.
+`resume` refuses while another superpipe process is still driving the run. The driver's pid is in `driver.pid` in the run's folder until it exits. A pid left by a reboot or a `kill -9` is ignored, even if another program has it by now. If another run's driver has it, the error tells you to delete the file.
 
 The run pauses, with a desktop notification, when:
 

@@ -5,10 +5,11 @@
  * retry, a failed gate, a pause or a loop-back; only reviewers' edits are ever reset.
  */
 import { appendFile, cp, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import picomatch from 'picomatch';
 import * as g from './git.ts';
 import * as sup from './paradev.ts';
@@ -56,10 +57,13 @@ export async function load(id: string): Promise<RunState> {
 
 const isAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-/** The pid in the run's pid file, if that process is alive. */
+/** After a reboot or a kill -9, a pid file's number can belong to any program. If `ps` can't say, assume a driver: two at once would do more harm. */
+const isDriver = (pid: number) => promisify(execFile)('ps', ['-ww', '-o', 'command=', '-p', String(pid)]).then((r) => r.stdout.includes('src/cli.ts'), () => isAlive(pid));
+
+/** The pid in the run's pid file, if a driver is still running under it. */
 export async function liveDriver(id: string): Promise<number | undefined> {
   const pid = Number(await readFile(join(runDir(id), 'driver.pid'), 'utf8').catch(() => ''));
-  return pid && isAlive(pid) ? pid : undefined;
+  return pid && isAlive(pid) && (await isDriver(pid)) ? pid : undefined;
 }
 
 /**
@@ -77,10 +81,10 @@ export async function claimRun(id: string) {
       throw e;
     });
     if (created) break;
-    // shortcut: after a reboot or kill -9 the stale pid can belong to another process, so the error says how to clear it; check the process name if that bites.
+    // shortcut: a stale pid can also belong to another run's driver, so the error says how to clear it. Check which run it drives if that bites.
     const pid = await liveDriver(id);
     // Our own pid is stale too: a container's driver can restart with the pid it had before.
-    if ((pid && pid !== process.pid) || retried) throw new Error(`Another ${CMD}${pid ? ` (pid ${pid})` : ''} is still driving this run. Stop it first, or delete ${file} if that process isn't ${CMD}.`);
+    if ((pid && pid !== process.pid) || retried) throw new Error(`Another ${CMD}${pid ? ` (pid ${pid})` : ''} is still driving this run. Stop it first, or delete ${file} if that process is driving another run.`);
     await rm(file, { force: true });
   }
   process.on('exit', (code) => {

@@ -391,10 +391,11 @@ if [ "${FAKE_MODE:-}" != ship ]; then
 fi
 
 expect 'the paused driver removed its pid file' test ! -e $R/driver.pid
-echo $$ > $R/driver.pid # this shell stands in for a live driver
-expect 'resume refuses while another driver holds the run' refused "pid $$" pipeline resume $ID
-expect "and leaves that driver's pid file alone" test "$(cat $R/driver.pid)" = $$
-rm $R/driver.pid
+sh -c 'while :; do sleep 1; done; : src/cli.ts' & LIVE=$! # stands in for a live driver, which its command line names
+echo $LIVE > $R/driver.pid
+expect 'resume refuses while another driver holds the run' refused "pid $LIVE" pipeline resume $ID
+expect "and leaves that driver's pid file alone" test "$(cat $R/driver.pid)" = $LIVE
+kill $LIVE; rm $R/driver.pid
 
 if [ "${FAKE_MODE:-}" = faults ]; then
   expect 'a failing setup paused the run before any stage ran' jq -e '.status == "paused" and .setupDone == false and (.pause.message | startswith("Setup"))' $R/state.json
@@ -490,6 +491,12 @@ case "${FAKE_MODE:-}" in
     expect 'as Ctrl-C would, which exits 130 with how to resume' test $CODE = 130 -a -n "$(grep 'Interrupted. Resume with' $T/resume.log)"
     expect "and sent the run back to implement, whose author had the human's note first" section_has "implement-author-0 #$IV" 'Address this first' 'The human sent the run here: mark add.sh as steered'
     expect 'the steered change reached the PR, which merged' grep -qx '# steered' <(git -C $T/origin.git show $BR:src/add.sh)
+    # As after a reboot: the pid file names some other program by now. perl, as a shell's background job would ignore SIGINT.
+    perl -e '$SIG{INT} = "DEFAULT"; sleep 60' & OTHER=$!
+    echo $OTHER > $R/driver.pid
+    expect "steer took no other program for the run's driver" refused 'already done' pipeline steer $ID --to implement
+    expect 'and left it running' kill -0 $OTHER
+    kill $OTHER; rm -f $R/driver.pid
     expect 'ending the run' grep -q '"msg":"PR merged: https://example.test/pr/1"' $R/log.jsonl ;;
   steward)
     expect "the steward's first visit waited for the test job, still running at lint's failure, and was told it failed, with its link" section_has 'steward-author-0 #1' 'Address this first' '- CI / test (ubuntu): https://example.test/runs/1'
