@@ -351,6 +351,7 @@ Nothing in a repo depends on superpipe, so stopping is local to your machine:
 npm run typecheck
 bash test/matrix.sh                       # every configuration, eight at a time (JOBS=4 for four), with a pass/fail table
 bash test/smoke.sh                        # a run through a template of its own, against a fake paradev binary
+bash test/config.sh                       # superpipe config: what a profile, config and template resolve to, and what's refused
 bash test/profile.sh                      # superpipe profile: build with a fake Claude, check, export and import
 node --test test/pr-reading.test.mjs      # the rules for which checks and comments on the PR the steward answers
 FAKE_MODE=steward-comments bash test/smoke.sh   # one mode; smoke.sh's header says what each covers

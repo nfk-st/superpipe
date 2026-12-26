@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every smoke configuration, test/profile.sh and test/pr-reading.test.mjs, JOBS at a time (default 8), with a pass/fail table. Exits non-zero if any fails.
+# Every smoke configuration, test/config.sh, test/profile.sh and test/pr-reading.test.mjs, JOBS at a time (default 8), with a pass/fail table. Exits non-zero if any fails.
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 CONFIGS=(
@@ -39,6 +39,7 @@ CONFIGS=(
   'steward-rebase FAKE_MODE=steward-rebase'
   'steward-unmarked FAKE_MODE=steward-unmarked'
   'steward-steer FAKE_MODE=steward-steer'
+  'config'
   'profile'
   'pr-reading'
 )
@@ -48,7 +49,7 @@ if [ "${1:-}" = --one ]; then
   read -r name vars <<< "${CONFIGS[$2]}"
   log=$LOGS/$name.log
   case $name in
-    profile) cmd=(bash "$HERE/profile.sh") ;;
+    config|profile) cmd=(bash "$HERE/$name.sh") ;;
     pr-reading) cmd=(node --test --test-reporter=tap "$HERE/pr-reading.test.mjs") ;;
     *) cmd=(bash "$HERE/smoke.sh") ;;
   esac
