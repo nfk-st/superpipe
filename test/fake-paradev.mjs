@@ -53,10 +53,11 @@ if (c1 === 'terminals' && c2 === 'send') {
   }
   out('');
 }
-// The host's agents, each program a stub on the smoke's PATH. glm wraps one, as a custom agent's command can.
+// The host's agents, each program a stub on the smoke's PATH, with a key set in front of it. glm wraps one, as a custom
+// agent's command can.
 // FAKE_AGENT_MISSING: that preset's program is only Paradev's wrapper, with nothing real behind it.
 if (c1 === 'agents' && c2 === 'list') {
-  const preset = (p) => ({ id: `${p}-row`, presetId: p, label: p, command: p === process.env.FAKE_AGENT_MISSING ? 'wrapped-cli' : p, args: [] });
+  const preset = (p) => ({ id: `${p}-row`, presetId: p, label: p, command: `CLI_KEY="two words" ${p === process.env.FAKE_AGENT_MISSING ? 'wrapped-cli' : p}`, args: [] });
   out([...['claude', 'codex', 'agy'].map(preset), { id: 'glm', presetId: 'custom', label: 'GLM', command: 'exec', args: ['env', 'GLM_KEY=x', 'claude', '--model', 'glm'] }]);
 }
 // No project on this machine until the driver adds one.

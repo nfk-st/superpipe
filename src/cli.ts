@@ -72,13 +72,12 @@ const TRUST = {
 
 const lineup = (cfg: Config) => new Set(cfg.stages.flatMap((s) => [s.author, ...(s.reviewers ?? [])]).flatMap((a) => (a ? [a.agent] : [])));
 
-/** The program a command line runs. A custom agent's may wrap it: `exec env VAR=… program …`. */
+/** The program a command line runs. A custom agent's may wrap it: `exec env VAR=… program …`, or `VAR="…" program …`. */
 function programOf(command: string, args: string[] = []) {
-  const words = [...command.trim().split(/\s+/), ...args];
-  let i = words[0] === 'exec' ? 1 : 0;
+  // A quoted value stays one word: the rest of a key with a space in it would pass for the program, and be printed.
+  const words = [...(command.match(/("[^"]*"|'[^']*'|\S)+/g) ?? []), ...args];
   // shortcut: an env flag that takes a value (`-u NAME`) is read as the program; parse env's flags if a lineup uses one.
-  if (words[i] === 'env') for (i++; i < words.length && (/^\w+=/.test(words[i]) || words[i].startsWith('-')); i++);
-  return words[i];
+  return words.find((w) => !/^(\w+=|-|(exec|env)$)/.test(w));
 }
 
 /** Paradev's own agent wrappers search PATH for the real program, skipping each other by this second line (agent-wrapper v5). */
