@@ -11,6 +11,7 @@ CONFIGS=(
   'claudelimit FAKE_MODE=faults FAKE_QUOTA=claude'
   'flaky FAKE_MODE=flaky'
   'hang FAKE_MODE=hang'
+  'rewrites FAKE_MODE=rewrites'
   'greentests FAKE_MODE=greentests'
   'specrevise FAKE_MODE=specrevise'
   'specrevise-forever FAKE_MODE=specrevise-forever'

@@ -11,7 +11,7 @@ Read the README's "Profiles" section first: it documents every field. Then read 
 - **`remote`:** exactly what `git remote get-url origin` prints.
 - **`setup`:** what a fresh clone needs before the tests and checks can run, such as a frozen-lockfile install and any build whose output they need. It runs in a fresh worktree, so don't count on anything this checkout has already built or keeps gitignored. Anything it writes must be gitignored.
 - **`commands.test`:** the repo's unit tests. Non-interactive, no watch mode, and no services or credentials a fresh worktree won't have.
-- **`commands.checks`:** what a PR must pass that the tests don't cover, such as a typecheck, lint and format check.
+- **`commands.checks`:** what a PR must pass that the tests don't cover, such as a typecheck, lint and format check. They must only check: one that edits a tracked file, such as `lint --fix`, fails the gate.
 - **`paths.tests`:** globs for the files the tests stage may write: where this repo keeps tests, fixtures and snapshots. Keep them narrow, because the implement stage can't touch anything they match.
 - **`preset`:** `openspec` if the repo has an `openspec/` folder. Otherwise leave it out, and set `paths.spec` and `paths.specDoc`, for example `docs/specs/{slug}.md` for both.
 - **`ship.prBody`:** `"none"` if the repo's PRs carry a title only, because a bot writes the summary. Set `ship.baseBranch` only if PRs don't merge into origin's default branch.

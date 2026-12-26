@@ -31,6 +31,10 @@ export async function changedFiles(dir: string, base: string): Promise<string[]>
   return [...new Set([...tracked.split('\0'), ...untracked.split('\0')].filter(Boolean))];
 }
 
+/** Tracked files that differ from HEAD. Not a submodule that's only dirty inside, which no reset cleans. */
+export const editedFiles = async (dir: string) =>
+  (await git(dir, ['diff', '--name-only', '--no-renames', '--ignore-submodules=dirty', '-z', 'HEAD'])).split('\0').filter(Boolean);
+
 export async function isClean(dir: string) {
   return (await git(dir, ['status', '--porcelain', '--untracked-files=all'])).trim() === '';
 }

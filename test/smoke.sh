@@ -165,6 +165,7 @@ expect 'and so is a path the profile has no name for' refused 'uses {paths.tset}
 # FAKE_MODE=flaky: the test command fails once where it should pass; the green gate's re-run must absorb it.
 # FAKE_MODE=hang: a test command that never ends, in a process its shell started. The limit, two seconds here, must end
 #   it, and the red gate must not take that for failing tests. Then the driver alone is interrupted while it runs.
+# FAKE_MODE=rewrites: a check that passes but edits a tracked file, as a formatter would, which the green gate must refuse.
 # FAKE_MODE=specrevise: spec's reviewer asks for three revisions, and the first revision also edits outside spec's
 #   paths, so its retry must still carry the round's reason. The person's Claude settings are unreadable when the
 #   first author's deny rules come off, until the first reviewer runs. specrevise-forever never accepts.
@@ -263,8 +264,11 @@ case "${FAKE_MODE:-}" in
   *) SETUP="$SETUP; mkdir -p .claude; cp $T/seed-claude-local.json .claude/settings.local.json" ;;
 esac
 # setupReadyFile: the fake's workspace create writes it, standing in for a repo's own setup script running in the background.
-# The second check passes only if {base} became a real commit under HEAD.
-jq --arg setup "$SETUP" --arg test "$TESTCMD" --arg remote $T/origin.git '.setup = $setup | .setupReadyFile = "node_modules/.setup-done" | .commands.test = $test | .commands.checks += ["git merge-base --is-ancestor {base} HEAD"] | .remote = $remote' $H/repos/widget.json > $T/run/repos/widget.json
+# The second check passes only if {base} became a real commit under HEAD. The third leaves a file git doesn't ignore.
+jq --arg setup "$SETUP" --arg test "$TESTCMD" --arg remote $T/origin.git '.setup = $setup | .setupReadyFile = "node_modules/.setup-done" | .commands.test = $test | .commands.checks += ["git merge-base --is-ancestor {base} HEAD", "echo left > left-behind.txt"] | .remote = $remote' $H/repos/widget.json > $T/run/repos/widget.json
+if [ "${FAKE_MODE:-}" = rewrites ]; then
+  jq '.commands.checks += ["echo reformatted >> src/add.sh"]' $T/run/repos/widget.json > $T/widget.json && mv $T/widget.json $T/run/repos/widget.json
+fi
 if [ -n "${FAKE_FATAL:-}" ]; then
   jq --arg p "$FAKE_FATAL" '.fatalPhrases = [$p]' $T/run/config.json > $T/config-fatal.json && mv $T/config-fatal.json $T/run/config.json
 fi
@@ -717,6 +721,12 @@ case "${FAKE_MODE:-}" in
     kill -INT "$(cat $R/driver.pid)"; wait $DRIVER || true
     expect 'and a signal to that driver alone stopped the suite too' none_left
     finish ;;
+  rewrites)
+    expect 'a check that edits a tracked file fails the green gate, though it passed' paused_at implement
+    expect 'naming the file' jq -e '.pause.message | contains("`echo reformatted >> src/add.sh` and it passed, but it edited `src/add.sh`")' $R/state.json
+    expect "and the author's retry was told" section_has 'implement-author-0 #3' 'Address this first' "didn't judge the committed code"
+    expect 'with the edit undone' test -z "$(git -C $WT status --porcelain)" -a -z "$(grep reformatted $WT/src/add.sh)"
+    finish ;;
   specrevise)
     expect 'the spec went three review rounds, then advanced' test "$(grep -c '"stage":"spec","msg":"revise (' $R/log.jsonl)" = 3
     expect "each round revised the author's kept first draft" grep -qF '(v1)' $WT/docs/specs/demo.md
@@ -846,6 +856,8 @@ expect "with {base} standing for the run's base commit" grep -qF "\"msg\":\"gate
 expect 'as it does in the checks the context lists' visit_has 'implement-author-0 #1' "\`git merge-base --is-ancestor $BASE0 HEAD\`"
 expect 'driver commits ran no git hooks' test ! -e $T/hooks-ran
 expect 'nothing under .pipeline is tracked' test -z "$(git -C "$WT" ls-files .pipeline)"
+expect 'a file a check left behind was never committed' test -z "$(git -C $WT log --format=%h $BR -- left-behind.txt)"
+expect 'and is gone from the worktree, which the driver logged' test ! -e $WT/left-behind.txt -a -n "$(grep -m 1 'commands left in the tree: left-behind.txt' $R/log.jsonl)"
 expect "the copied contract is the run's frozen one" cmp -s "$WT/.pipeline/run/prompts/_contract.md" "$R/prompts/_contract.md"
 expect 'which kept the marker added after start' grep -q 'frozen after start' "$WT/.pipeline/run/prompts/_contract.md"
 expect 'the launch prompt names CLAUDE.md' grep -q '^2\. CLAUDE\.md$' "$C"

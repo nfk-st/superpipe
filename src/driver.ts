@@ -421,29 +421,49 @@ const visitKey = (st: RunState, stage: StageConfig) => `${st.history.length}-${s
 const withBase = (st: RunState, cmd: string) => cmd.replaceAll('{base}', st.baseSha);
 
 /**
+ * The stage's work is committed before its commands run, so what they leave in the tree is nobody's: the next author's
+ * turn would commit it, or lose an attempt over it.
+ */
+async function discardLeftovers(st: RunState) {
+  const left = await g.changedFiles(st.dir, 'HEAD');
+  if (!left.length) return;
+  await g.resetHard(st.dir, 'HEAD');
+  await log(st, `undid ${left.length} file(s) the driver's commands left in the tree: ${left.slice(0, 10).join(', ')}${left.length > 10 ? ', …' : ''}`);
+}
+
+/**
  * Runs each command in turn; the first to fail stops the rest and becomes the reason. A failing
  * `testCmd` is run once more first, so one flaky test doesn't cost the stage, unless it was killed for hanging.
+ * One that edits a tracked file fails too: from there on, the commands judge code that isn't what's committed.
  */
 async function runCommands(st: RunState, stage: StageConfig, cmds: string[], testCmd?: string): Promise<GateResult> {
   const visit = visitKey(st, stage);
-  for (const raw of cmds) {
-    const cmd = withBase(st, raw);
-    const runOnce = async (n: number) => {
-      const r = await g.sh(cmd, st.dir);
-      return { ...r, file: await saveArtifact(st, `${visit}-r${n}-${cmd.replace(/\W+/g, '_').slice(0, 40)}.log`, r.output) };
-    };
-    await log(st, `gate: ${cmd}`);
-    let r = await runOnce(1);
-    if (r.code !== 0 && raw === testCmd && !r.killed) {
-      const again = await runOnce(2);
-      if (again.code === 0) await log(st, `flaky: \`${cmd}\` failed, then passed on a re-run (${r.file})`);
-      r = again;
+  try {
+    for (const raw of cmds) {
+      const cmd = withBase(st, raw);
+      const runOnce = async (n: number) => {
+        const r = await g.sh(cmd, st.dir);
+        return { ...r, file: await saveArtifact(st, `${visit}-r${n}-${cmd.replace(/\W+/g, '_').slice(0, 40)}.log`, r.output) };
+      };
+      await log(st, `gate: ${cmd}`);
+      let r = await runOnce(1);
+      if (r.code !== 0 && raw === testCmd && !r.killed) {
+        const again = await runOnce(2);
+        if (again.code === 0) await log(st, `flaky: \`${cmd}\` failed, then passed on a re-run (${r.file})`);
+        r = again;
+      }
+      if (r.code !== 0) {
+        return { ok: false, reason: `The driver ran \`${cmd}\` and it failed (exit ${r.code}). Full log: ${r.file}. Last lines:\n\n\`\`\`\n${g.tail(r.output, 120)}\n\`\`\`` };
+      }
+      const edited = await g.editedFiles(st.dir);
+      if (edited.length) {
+        return { ok: false, reason: `The driver ran \`${cmd}\` and it passed, but it edited ${quoted(edited)}, so it didn't judge the committed code. The driver undid those edits. If they're right, as a formatter's are, make them yourself. If the command edits those files on every run, return \`blocked\`: the human has to change the command.` };
+      }
     }
-    if (r.code !== 0) {
-      return { ok: false, reason: `The driver ran \`${cmd}\` and it failed (exit ${r.code}). Full log: ${r.file}. Last lines:\n\n\`\`\`\n${g.tail(r.output, 120)}\n\`\`\`` };
-    }
+    return { ok: true };
+  } finally {
+    await discardLeftovers(st);
   }
-  return { ok: true };
 }
 
 /**
@@ -455,6 +475,7 @@ async function runGate(st: RunState, cfg: Config, stage: StageConfig): Promise<G
   if (stage.gate !== 'red' || cfg.testsMustFailBeforeImplement === false) return { ok: true };
   const r = await g.sh(withBase(st, cfg.commands.test), st.dir);
   const file = await saveArtifact(st, `${visitKey(st, stage)}-red.log`, r.output);
+  await discardLeftovers(st);
   // Not proof that the behaviour is missing: a suite that never ends says nothing about it.
   if (r.killed) {
     return { ok: false, reason: `The driver ran \`${cfg.commands.test}\` and killed it, because it hadn't finished within its time limit. Make every test end by itself, with a timeout on anything it waits for. Full log: ${file}. Last lines:\n\n\`\`\`\n${g.tail(r.output, 40)}\n\`\`\`` };

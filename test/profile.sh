@@ -69,6 +69,9 @@ prof 'touch stray.txt' 'true' '[]'
 expect 'setup that leaves an unignored file fails the check, naming the file' refused 'stray.txt' sp profile check --repo $REPO
 expect 'and removes its worktree' only_main
 
+prof 'true' 'true' '["echo x >> tests/a.test.sh"]'
+expect 'a check that edits a tracked file fails, naming it, as it would fail a gate' refused 'edited tracked files, and a gate fails a command that does: tests/a.test.sh' sp profile check --repo $REPO
+
 # What a check killed mid-run leaves: a registered worktree, and a log from an earlier failure.
 gitc worktree add -q --detach $WT main && echo stale > $WT.log
 prof 'mkdir -p node_modules && touch node_modules/x' 'sh tests/a.test.sh' '["true"]'
