@@ -401,6 +401,16 @@ Still unverified, or not enforced:
 
 State only what superpipe itself does, or what has run through it, with a date. For a fact another tool owns, such as a model name, a limit or a flag, link the page that owns it, and date what you read there.
 
+**The README is for a developer who's comfortable with a terminal but has never seen superpipe.** They want it working, then they want to do one useful thing with it. How it works, and why, goes in this reference.
+
+- **Order:** what superpipe is and when to use it, prerequisites with a command to check each one, the quick start, the core concepts, common tasks titled by goal, then troubleshooting.
+- **Commands** are complete and work when pasted. Say which folder or file each one belongs in, show the expected output, and mark every placeholder, saying where to get its real value.
+- **One recommended way to do each thing.** Mention an option only if the reader has to set it. Leave edge cases, full option lists and design reasons to this reference, with a link where it helps.
+- **Warnings** are for data loss, security or cost, each right before the step it applies to.
+- **Troubleshooting** covers only failures a newcomer is likely to hit, listed by the exact error or symptom.
+- **Wording:** short paragraphs. Define a superpipe term in the sentence where it first appears, and use the same term throughout. No "simply", "just" or "obviously".
+- **After a big change,** have a fresh agent follow the README with nothing else to go on, and fix what stops it.
+
 ## Deliberate choices
 
 - **Stages come from a template, and nothing an author wrote is thrown away** (`docs/adr/0003-templates-and-keeping-the-tree.md`).
