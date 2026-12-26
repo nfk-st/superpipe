@@ -141,18 +141,19 @@ async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
 
     const v = await readVerdict(o.verdictAbs, o.stage, o.targets);
     if (v.kind === 'ok') return accepted(o, v);
-    if (v.kind === 'invalid') {
-      if (invalidNudged) return { kind: 'fail', reason: `${o.label} wrote an invalid verdict twice: ${v.error}` };
+    if (v.kind === 'invalid' && !invalidNudged) {
       invalidNudged = true;
       await o.log(`invalid verdict (${v.error}); asking for a rewrite`);
       await sup.terminalsSend(o.workspaceId, o.terminalId, o.invalidText(v.error)).catch(() => undefined);
       lastChange = Date.now();
       continue;
     }
+    // A rewrite takes longer than a poll, so a verdict that's still invalid fails the turn only once the turn has ended.
+    const ended = (how: string) => (v.kind === 'invalid' ? `wrote an invalid verdict twice: ${v.error}` : how);
 
     if (Date.now() >= deadline) {
-      if (o.interactive) return noAnswer(failFrom(o, `talked for ${o.timeoutSec + o.humanWaitSec}s without writing a verdict`, await screenOf(o)));
-      return failFrom(o, `ran past its ${o.timeoutSec}s limit without writing a verdict`, await screenOf(o));
+      if (o.interactive) return noAnswer(failFrom(o, ended(`talked for ${o.timeoutSec + o.humanWaitSec}s without writing a verdict`), await screenOf(o)));
+      return failFrom(o, ended(`ran past its ${o.timeoutSec}s limit without writing a verdict`), await screenOf(o));
     }
 
     // Has the process ended? (`opencode run` exits when done; TUIs stay open.)
@@ -162,20 +163,20 @@ async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
       if (sessions && (!s || s.exited)) {
         const late = await readVerdict(o.verdictAbs, o.stage, o.targets);
         if (late.kind === 'ok') return accepted(o, late);
-        return failFrom(o, `exited${s ? ` with code ${s.exitCode}` : ''} without writing a verdict`, await screenOf(o));
+        return failFrom(o, ended(`exited${s ? ` with code ${s.exitCode}` : ''} without writing a verdict`), await screenOf(o));
       }
     }
 
     // Has the screen stopped changing? Claude's and Codex's spinners keep it moving while they
     // work. `opencode run` prints nothing until a tool call finishes, so a long silent command
-    // reads as a stall. An interactive agent's quiet screen is it waiting for the human.
-    if (!o.interactive && tick % 4 === 0) {
+    // reads as a stall. An interactive agent's quiet screen is it waiting for the human, until it has written a verdict.
+    if ((!o.interactive || v.kind === 'invalid') && tick % 4 === 0) {
       const screen = await screenOf(o);
       if (screen !== lastScreen) {
         lastScreen = screen;
         lastChange = Date.now();
       } else if (Date.now() - lastChange >= o.stallSec * 1000) {
-        if (nudged) return failFrom(o, `went idle twice without writing a verdict`, screen);
+        if (nudged || v.kind === 'invalid') return failFrom(o, ended('went idle twice without writing a verdict'), screen);
         nudged = true;
         await o.log(`${o.label} idle ${o.stallSec}s with no verdict; nudging`);
         await sup.terminalsSend(o.workspaceId, o.terminalId, o.nudgeText).catch(() => undefined);

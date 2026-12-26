@@ -27,6 +27,14 @@ if (fs.existsSync(asked) && process.env.FAKE_MODE === 'interactive-silent') {
     fs.rmSync(asked);
   }
 }
+// A verdict the driver asked to have rewritten, which takes the agent longer than one poll: it's there at the driver's
+// next check on the agent.
+const rewrite = path.join(ROOT, 'rewrite.json');
+if (fs.existsSync(rewrite) && ((c1 === 'terminals' && c2 === 'list') || (c1 === 'agents' && c2 === 'wait'))) {
+  const r = JSON.parse(fs.readFileSync(rewrite));
+  fs.writeFileSync(r.file, r.text);
+  fs.rmSync(rewrite);
+}
 if (c1 === 'agents' && c2 === '--help') out(process.env.FAKE_NO_WAIT ? 'Commands:\n  create\n  list\n  read\n' : 'Commands:\n  create\n  list\n  read\n  wait\n  explain\n');
 // The driver gets the signal the marker names while it watches an agent: SIGKILL as a crash or reboot leaves it, SIGINT as Ctrl-C.
 const killFile = path.join(ROOT, 'kill-driver');
@@ -42,14 +50,14 @@ if (c1 === 'terminals' && c2 === 'read') out({ text: JSON.parse(fs.readFileSync(
 // FAKE_CLOSE_FAILS and FAKE_WAIT_FAILS: Paradev can't be reached for that one call, while the agent works on.
 if ((c1 === 'terminals' && c2 === 'close' && process.env.FAKE_CLOSE_FAILS) || (c1 === 'agents' && c2 === 'wait' && process.env.FAKE_WAIT_FAILS)) { process.stderr.write('fake: host service unavailable'); process.exit(1); }
 if (c1 === 'terminals' && c2 === 'close') { fs.writeFileSync(path.join(ROOT, `closed-${flag('terminal')}`), ''); out(''); }
-// The driver's nudges. One about an invalid verdict gets the verdict rewritten, as an agent would.
+// The driver's nudges. One about an invalid verdict gets the verdict rewritten, as an agent would. noverdict's never does.
 if (c1 === 'terminals' && c2 === 'send') {
   const text = flag('text'); fs.appendFileSync(path.join(ROOT, 'sent.log'), text + '\n');
   const rel = text.match(/verdict file (\S+) is invalid/)?.[1];
-  if (rel) {
-    const f = path.join(D.ws[flag('workspace')].dir, rel);
+  if (rel && process.env.FAKE_MODE !== 'noverdict') {
+    const file = path.join(D.ws[flag('workspace')].dir, rel);
     const offered = text.match(/"target" must be one of ([\w, -]+) for a revert/)?.[1].split(', '); // a bad target becomes the nearest one offered
-    fs.writeFileSync(f, JSON.stringify({ summary: 'rewritten after a nudge', ...JSON.parse(fs.readFileSync(f)), ...(offered ? { target: offered.at(-1) } : {}) }));
+    fs.writeFileSync(rewrite, JSON.stringify({ file, text: JSON.stringify({ summary: 'rewritten after a nudge', ...JSON.parse(fs.readFileSync(file)), ...(offered ? { target: offered.at(-1) } : {}) }) }));
   }
   out('');
 }
@@ -217,7 +225,7 @@ if (c1 === 'agents' && c2 === 'create') {
     verdict('advance');
   }
   else if (M === 'reviewfail' && key === 'spec-reviewer-1' && k <= 2) { /* dies on a quota error below */ }
-  else if (M === 'noverdict' && key === 'spec-author-0') { /* goes idle, never writes a verdict */ }
+  else if (M === 'noverdict' && key === 'spec-author-0') { if (k === 1) w(vrel, '{ "stage": "spec" }'); } // goes idle with no valid verdict
   else if (M === 'badrevert' && key === 'implement-author-0' && k === 1) verdict('revert', { target: 'review', reason: 'Review can sort out overflow.' }); // forward: invalid
   else if (M === 'authorrevert' && key === 'implement-author-0' && k === 2) { // a finished draft never committed, and an edit outside implement's paths
     w('src/add.sh', 'echo $(($1 + $2))\n'); w('tests/add.test.sh', 'exit 0\n'); fs.rmSync(path.join(dir, 'src/old.sh'), { force: true });
