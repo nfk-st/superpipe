@@ -11,7 +11,7 @@ It's optional, per person and per repo. Nothing pipeline-related is committed to
 You need:
 
 - **macOS, with the Paradev desktop app open during runs.** It runs the host service the CLI talks to, and installs the `paradev` command the driver calls. superpipe has only run on macOS.
-- **Node 22 or later, git, and the GitHub CLI (`gh`), signed in.** Ship opens the PR with `gh`, and the steward reads it with `gh`.
+- **Node 22.18 or later, git, and the GitHub CLI (`gh`), signed in.** superpipe is TypeScript, which older versions of Node can't run by themselves. Ship opens the PR with `gh`, and the steward reads it with `gh`.
 - **Claude Code.** The default template uses nothing else.
 - **Any other agent your own lineup uses,** such as Codex, and the `openspec` CLI for a repo on the openspec preset.
 

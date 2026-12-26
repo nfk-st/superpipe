@@ -10,7 +10,7 @@ import type { AgentSpec } from './types.ts';
 const BIN = process.env.PARADEV_BIN ?? 'paradev';
 
 export class ParadevError extends Error {
-  constructor(public args: string[], public code: number, public stderr: string) {
+  constructor(args: string[], code: number, stderr: string) {
     super(`${BIN} ${args.join(' ')} exited ${code}: ${stderr.trim().slice(0, 500)}`);
   }
 }

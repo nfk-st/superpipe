@@ -8,13 +8,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "picomatch": "^4.0.2",
-    "tsx": "^4.19.2"
+    "picomatch": "^4.0.2"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/picomatch": "^3.0.1",
     "typescript": "^5.7.2"
   },
-  "engines": { "node": ">=22" }
+  "engines": { "node": ">=22.18" }
 }
