@@ -14,12 +14,10 @@ expect() { local what=$1; shift; if "$@"; then echo "ok   $what"; else echo "FAI
 json() { jq -e "$1" "$2" > /dev/null; }
 refused() { local why=$1; shift; ! "$@" > $T/refused.log 2>&1 && grep -qF -- "$why" $T/refused.log; }
 
-# ── export ──
 echo '{ "remote": "ssh://git@github.com/acme/widget", "commands": { "test": "mine" }, "paths": { "tests": ["**/*.test.ts"] } }' > $H/repos/mine.json
 sp profile export --repo $REPO > $T/out.json
 expect "export prints the profile for the repo's remote" json '.commands.test == "mine" and .remote == "ssh://git@github.com/acme/widget"' $T/out.json
 
-# ── import, into a second home that starts empty ──
 H2=$T/home2
 imp() { PIPELINE_HOME=$H2 sp profile import "$@"; }
 jq '.commands.test = "v1"' $T/out.json > $T/v1.json
@@ -49,7 +47,6 @@ expect 'a file with no remote is refused' refused 'needs a "remote" string' imp 
 echo '{ nope' > $T/bad.json
 expect 'bad JSON is refused, naming the file' refused "$T/bad.json isn't valid JSON" imp $T/bad.json
 
-# ── check ──
 gitc() { git -C $REPO -c user.email=t@t -c user.name=t "$@"; }
 echo 'node_modules/' > $REPO/.gitignore
 mkdir -p $REPO/tests && echo 'exit 0' > $REPO/tests/a.test.sh
@@ -108,8 +105,8 @@ prof 'true' 'true' '[]' '["nothing/**"]'
 expect 'a paths.tests matching no tracked file passes' passes
 expect 'with a warning' grep -qF 'matches no tracked file' $T/check.log
 
-# ── build, with a fake agent that records how it was started and writes what FAKE_AGENT says ──
-# One script under both names, found on PATH as a real one would be.
+# A fake agent, which records how it was started and writes what FAKE_AGENT says. One script under both names, found on
+# PATH as a real one would be.
 mkdir -p $T/agents && cat > $T/agents/codex <<'SH'
 #!/bin/sh
 basename "$0" > "$OUT/name"; printf '%s' "$#" > "$OUT/argc"; printf '%s' "$1" > "$OUT/prompt"; pwd -P > "$OUT/cwd"

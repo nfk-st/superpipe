@@ -1,8 +1,8 @@
 /**
- * Thin wrapper over the `paradev` CLI (beta). Every call passes --local: several
- * commands default to the cloud when the account has cloud workspaces.
- * Shapes below are from the CLI reference docs as of Oct 2026; the
- * ones marked VERIFY weren't documented precisely and are read defensively.
+ * Thin wrapper over the `paradev` CLI (beta). Calls pass --local, except `workspaces get` and `notifications show`:
+ * several commands default to the cloud when the account has cloud workspaces.
+ * Shapes below are from the CLI reference docs as of Oct 2026; the ones marked VERIFY weren't documented precisely and
+ * are read defensively.
  */
 import { execFile } from 'node:child_process';
 import type { AgentSpec } from './types.ts';
@@ -71,8 +71,10 @@ export async function workspaceCreate(o: {
   return { id, alreadyExists: Boolean(r?.alreadyExists) };
 }
 
-// Not `--field`: CLI 1.39 turns on --json when it sees an agent env var (CLAUDECODE, CI, …),
-// and --json overrides --field, so a driver launched from an agent shell got the whole object.
+/**
+ * Not through `--field`: CLI 1.39 turns on --json when it sees an agent env var (CLAUDECODE, CI, …), and --json
+ * overrides --field, so a driver launched from an agent shell got the whole object.
+ */
 export async function workspaceField(id: string, field: string): Promise<string> {
   const ws = await json<Record<string, unknown>>(['workspaces', 'get', id]);
   const v = ws[field];

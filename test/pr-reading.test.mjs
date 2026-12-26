@@ -16,7 +16,6 @@ const given = (o) => read(o)?.given;
 
 const CI_FAILED = "CI failed on the PR's head, c0ffee00. Fix what made these checks fail:\n";
 
-// ── CI ──
 test('a PR with nothing on it calls for nothing', () => {
   assert.equal(read({}), undefined);
   assert.equal(callsFor({ pr: { number: 1, headRefOid: HEAD }, reviews: [], inline: [], convo: [], viewer: 'me' }, {}, 'steward'), undefined);
@@ -61,7 +60,6 @@ test('CI still failing on the head the last visit answered pauses the run', () =
   assert.equal(read({ checks: [run('FAILURE')], visited: 'dead'.repeat(10) })?.ci, HEAD, 'a new head gets a visit');
 });
 
-// ── comments ──
 test('new comments call for one visit, quoting each, with who said it and where', () => {
   const r = read({
     reviews: [comment('bob', 'Negatives fail.\nSay what -1 + 1 gives.', { state: 'CHANGES_REQUESTED' })],

@@ -128,8 +128,6 @@ async function reportsState(o: SuperviseOpts): Promise<boolean> {
 
 const screenOf = (o: SuperviseOpts) => sup.terminalsRead(o.workspaceId, o.terminalId, 80).catch(() => '');
 
-// ──────────────── polling (CLI 1.37, or an agent with no state hooks) ────────────────
-
 async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
   // With no state to tell the agent's time from the human's, an interactive agent gets both budgets at once.
   const deadline = Date.now() + (o.timeoutSec + (o.interactive ? o.humanWaitSec : 0)) * 1000;
@@ -156,7 +154,7 @@ async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
       return failFrom(o, ended(`ran past its ${o.timeoutSec}s limit without writing a verdict`), await screenOf(o));
     }
 
-    // Has the process ended? (`opencode run` exits when done; TUIs stay open.)
+    // `opencode run` exits when it's done, where a TUI stays open.
     if (tick % 3 === 0) {
       const sessions = await sup.terminalsList(o.workspaceId).catch(() => null);
       const s = sessions?.find((x) => x.terminalId === o.terminalId);
@@ -167,9 +165,9 @@ async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
       }
     }
 
-    // Has the screen stopped changing? Claude's and Codex's spinners keep it moving while they
-    // work. `opencode run` prints nothing until a tool call finishes, so a long silent command
-    // reads as a stall. An interactive agent's quiet screen is it waiting for the human, until it has written a verdict.
+    // A screen that stops changing is a stall: Claude's and Codex's spinners keep theirs moving while they work.
+    // `opencode run` prints nothing until a tool call finishes, so a long silent command reads as a stall too. An
+    // interactive agent with a quiet screen is waiting for the human, so it's only checked once it has written a verdict.
     if ((!o.interactive || v.kind === 'invalid') && tick % 4 === 0) {
       const screen = await screenOf(o);
       if (screen !== lastScreen) {
@@ -185,8 +183,6 @@ async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
     }
   }
 }
-
-// ───────────────────────── agents wait (newer CLI) ─────────────────────────
 
 /** Fatal, as the agent may still be working, and a retry would launch another beside it. */
 const waitKeepsFailing = (stderr: string): AgentResult => ({ kind: 'fail', fatal: true, reason: `paradev agents wait keeps failing: ${stderr.trim().slice(0, 300)}` });

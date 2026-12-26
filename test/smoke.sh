@@ -26,7 +26,8 @@ trap 'echo stop >> "$FAKE_ROOT/caffeinate.log"; exit 0' TERM
 while kill -0 "$3" 2>/dev/null; do sleep 1 & wait $!; done
 echo gone >> "$FAKE_ROOT/caffeinate.log"
 SH
-# Claude Code, which start only looks for. Then a program that is only Paradev's wrapper, which looks past itself.
+# A stub claude, as start only checks that it's there. Then a program that is only Paradev's wrapper, which start mustn't
+# count as installed.
 printf '#!/bin/sh\nexit 0\n' > $T/bin/claude
 printf '#!/bin/bash\n# Superset agent-wrapper v5\nexit 127\n' > $T/bin/wrapped-cli
 chmod +x $T/bin/claude $T/bin/wrapped-cli
@@ -70,7 +71,6 @@ echo '{ "limits": { "stallSec": 1 } }' > $H/config.json
 alt() { rm -rf $T/$1; cp -R $H $T/$1; jq "$3" $H/$2 > $T/$1/$2; }
 using() { local home=$1; shift; PIPELINE_HOME=$T/$home pipeline "$@"; }
 
-# ── a run, through a template of the operator's, against a fake Paradev ──
 # FAKE_MODE=faults: a setup that fails once, a stale verdict before the first launch, a driver killed while spec's
 #   reviewer runs, an author who blocks mid-revision, a quota death at tests, then a driver commit that fails, which
 #   is sent on to tests. Each is resumed. Then a second run whose failed setup is fixed by renaming its first stage.
@@ -229,7 +229,6 @@ expect "a Codex model that Codex doesn't list is refused" refused "tests's autho
 expect 'naming the models it shows, and not a hidden one' grep -qF 'It lists: gpt-6-sol, gpt-6-luna.' $T/refused.log
 cp -R $T/run $T/run-badeffort && jq '(.stages[] | select(.id == "tests")).author.effort = "low"' $T/run/templates/smoke.json > $T/run-badeffort/templates/smoke.json
 expect "and so is an effort that model doesn't take" refused 'tests'"'"'s author asks codex:gpt-6-sol for effort "low", which it doesn'"'"'t take. It takes: high, max, ultra.' using run-badeffort start --slug demo --brief $T/brief.md --repo $REPO
-# A third reviewer at review, on Antigravity.
 agy_variant() { cp -R $T/run $T/run-agy-$1 && jq "(.stages[] | select(.id == \"review\")).reviewers += [$2]" $T/run/templates/smoke.json > $T/run-agy-$1/templates/smoke.json; }
 agy_variant ok '{ "agent": "agy", "model": "gemini-4-neon", "effort": "xhigh" }'
 agy_variant badmodel '{ "agent": "agy", "model": "gemini-4-nope" }'
@@ -287,7 +286,6 @@ expect 'no refused start made a workspace, or added the repo to Paradev' test -z
 
 # Hooks that would fail every driver commit, as a repo's lefthook can. --no-verify alone still runs prepare-commit-msg.
 for h in pre-commit prepare-commit-msg commit-msg post-commit; do printf '#!/bin/sh\necho %s >> %s/hooks-ran\nexit 1\n' $h "$T" > .git/hooks/$h && chmod +x .git/hooks/$h; done
-# ship names the run's branch, which it pushes and opens the PR from. Every other mode takes the slug's default.
 BR=demo BRANCH_ARGS=; if [ "${FAKE_MODE:-}" = ship ]; then BR=feat/demo BRANCH_ARGS="--branch $BR"; fi
 pipeline start --slug demo --brief $T/brief.md --repo $REPO $BRANCH_ARGS 2>&1 | tee $T/start.log
 ID=$(ls $PIPELINE_HOME/runs)

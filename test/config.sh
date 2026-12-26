@@ -28,7 +28,6 @@ cat > $H/config.json <<'JSON'
   "limits": { "stallSec": 1 } }
 JSON
 
-# ── what they resolve to ──
 pipeline config --repo $REPO > $T/config.json
 expect 'config finds the profile through another form of the remote, and walks the default template' \
   json '[.stages[].id] == ["grill","spec","approve-spec","tests","implement","review","approve-ship","ship","steward"]' $T/config.json
@@ -56,7 +55,6 @@ expect "the openspec preset supplies the spec paths" json '.paths.specDoc == "op
 expect "and its checks land on spec" stage spec '.checks[1] == "openspec validate {slug} --type change --strict"' $T/openspec.json
 expect "while the profile's own implement checks replace the preset's" stage implement '.checks == ["test -s src/add.sh"] and .forbiddenExcept == ["openspec/changes/{slug}/tasks.md"]' $T/openspec.json
 
-# ── refusals ──
 alt p-gates repos/widget.json '. + { "gates": {} }'
 expect 'a profile that sets gates is refused' refused 'sets gates' using p-gates config --repo $REPO
 alt p-template repos/widget.json '. + { "template": "default" }'
@@ -91,7 +89,6 @@ git remote set-url origin git@github.com:acme/other.git
 expect 'a repo with no profile for its remote is refused' refused 'whose "remote" is github.com/acme/other' pipeline config --repo $REPO
 git remote set-url origin git@github.com:Acme/Widget.git
 
-# ── the operator's own templates ──
 # tpl <name> <template JSON>: a home whose operator picks that template, which lives in the home.
 tpl() { alt "t-$1" config.json ". + { \"template\": \"$1\" } | del(.stages)"; echo "$2" > $T/t-$1/templates/$1.json; }
 tpl mine '{ "stages": [ { "id": "implement", "author": { "agent": "codex" }, "writes": ["**"], "gate": "green" }, { "id": "check", "human": true } ] }'

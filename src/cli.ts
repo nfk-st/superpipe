@@ -190,7 +190,7 @@ async function checkModels(cfg: Config) {
     try {
       listed = parse((await promisify(execFile)(cmd[0], cmd.slice(1), { timeout: timeoutMs, maxBuffer: 64 << 20 })).stdout);
       if (!listed.length) throw new Error('it listed no models');
-      // Then the listing's format has changed, rather than every model losing its efforts.
+      // No efforts on any model means the listing's format has changed, not that every model lost its efforts.
       if (!listed.some((m) => m.efforts.length)) throw new Error('it listed no efforts');
     } catch (e) {
       const why = (e as { killed?: boolean }).killed ? `no answer in ${timeoutMs / 1000}s` : (e as Error).message.split('\n').slice(0, 2).join(' ');
@@ -226,7 +226,7 @@ function warnSameModel(cfg: Config) {
   }
 }
 
-/** Fetches the base. Returns the ref the run will fork from once the base is current: origin's, if there is one. */
+/** Returns the ref the run will fork from once the base is current: origin's, if there is one. */
 async function fetchBase(repo: string, base: string): Promise<string> {
   const remote = `origin/${base}`;
   await g.git(repo, ['fetch', '--quiet', 'origin', base]).catch((e: Error) => console.warn(`Couldn't fetch ${remote}, so ${base} is checked against the last fetch: ${e.message}`));

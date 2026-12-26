@@ -57,7 +57,6 @@ export async function commitAll(dir: string, message: string): Promise<{ sha: st
 export const restorePaths = (dir: string, source: string, paths: string[]) =>
   git(dir, ['--literal-pathspecs', 'restore', `--source=${source}`, '--staged', '--worktree', '--pathspec-from-file=-', '--pathspec-file-nul'], {}, paths.join('\0'));
 
-/** The paths a stopped rebase left unmerged. */
 export const conflicted = async (dir: string) => (await git(dir, ['diff', '--name-only', '--diff-filter=U', '-z'])).split('\0').filter(Boolean);
 
 /** Whether a rebase is stopped in this worktree, whoever started it. */
@@ -87,7 +86,6 @@ async function rebaseStep(dir: string, args: string[]): Promise<{ error?: string
 /** Replays the commits after `upstream` onto `onto`. */
 export const rebaseOnto = (dir: string, onto: string, upstream: string) => rebaseStep(dir, ['--onto', onto, upstream]);
 
-/** Commits the resolved stop, and replays the rest. */
 export const rebaseContinue = (dir: string) => rebaseStep(dir, ['--continue']);
 
 /** Every index entry, by path, unmerged stages included: a conflict stop's index, which `write-tree` can't save. */
@@ -159,7 +157,6 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals) {
 // background jobs ignore SIGINT.
 process.on('exit', () => running.forEach((child) => signalGroup(child, 'SIGTERM')));
 
-/** Run a shell command, interleaving stdout and stderr like a terminal would. */
 export function sh(cmd: string, cwd: string): Promise<{ code: number; output: string; killed: boolean }> {
   return new Promise((resolve) => {
     // OpenSpec stands down for CI=true only, not CI=1.

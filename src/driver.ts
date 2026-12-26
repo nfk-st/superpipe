@@ -27,8 +27,6 @@ const PROMPT_DIRS = [join(ROOT, 'prompts'), join(SUPERPIPE_HOME, 'prompts')];
 /** Undefined when the driver isn't a git checkout, as when installed from a package. */
 export const driverCommit = () => g.head(ROOT).catch(() => undefined);
 
-// ───────────────────────── prompts ─────────────────────────
-
 export const promptFile = (cfg: Config, stage: StageConfig, role: Role) =>
   role === 'reviewer' ? `${stage.id}.review.md` : stage.id === 'spec' && cfg.preset === 'openspec' ? 'spec.openspec.md' : `${stage.id}.md`;
 
@@ -48,8 +46,6 @@ export async function freezePrompts(id: string) {
   await rm(to, { recursive: true, force: true });
   for (const d of PROMPT_DIRS) if (existsSync(d)) await cp(d, to, { recursive: true });
 }
-
-// ───────────────────────── persistence & logging ─────────────────────────
 
 export async function load(id: string): Promise<RunState> {
   const st = JSON.parse(await readFile(join(runDir(id), 'state.json'), 'utf8'));
@@ -146,8 +142,6 @@ function ranBefore(st: RunState, stage: string) {
 const revertTargets = (cfg: Config, stage: StageConfig, role: Role) =>
   cfg.stages.slice(0, idx(cfg, stage.id) + (role === 'reviewer' ? 1 : 0)).filter((s) => s.author).map((s) => s.id);
 
-// ───────────────────────── commit subjects ─────────────────────────
-
 const SUBJECT = /^(feat|fix|docs|test|refactor|perf|chore|build|ci|style|revert)(\([^()\s]+\))?!?: [^A-Z\s]/;
 
 /** The author's conventional subject if it's well formed; otherwise one built from its summary, never cut mid-word. */
@@ -166,8 +160,6 @@ export function subjectFor(stage: StageConfig, v: Partial<Pick<Verdict, 'subject
   text = text.replace(/[\s.,;:!?-]+$/, '');
   return { subject: prefix + (text || `${stage.id} stage`), fallback: true };
 }
-
-// ───────────────────────── write policy ─────────────────────────
 
 /** A whole `{paths.<name>}` entry stands for that profile path's globs. A path the profile doesn't set stands for none. */
 function expandPaths(cfg: Config, globs: string[] = []): string[] {
@@ -188,8 +180,6 @@ export function writePolicy(cfg: Config, slug: string, stage: StageConfig) {
   const f = picomatch(forbidden, { dot: true, ...(except.length ? { ignore: except } : {}) });
   return { writable, forbidden, except, allows: (p: string) => w(p) && !f(p) };
 }
-
-// ───────────────────────── context for agents ─────────────────────────
 
 /** `only`: the files a conflict turn may edit, in place of the stage's paths. */
 async function writeContext(st: RunState, cfg: Config, stage: StageConfig, role: Role, extra: { authorSummary?: string; suite?: string; only?: string[] } = {}) {
@@ -269,10 +259,8 @@ async function writeContext(st: RunState, cfg: Config, stage: StageConfig, role:
   await writeFile(join(dir, 'context.md'), out.join('\n') + '\n');
 }
 
-// ───────────────────────── Claude Code deny rules ─────────────────────────
-
 const CLAUDE_LOCAL = '.claude/settings.local.json';
-// Work that outlives an agent's turn is lost when the driver judges the turn over; rule 10 alone didn't
+// Work that outlives an agent's turn is lost when the driver judges the turn over; the contract's rule 10 alone didn't
 // stop Fable starting it. A bare tool name removes the tool even under --dangerously-skip-permissions.
 // Not CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: with these denies it also removed Bash (measured 25 Oct).
 const CLAUDE_DENY = ['Agent', 'Monitor', 'Workflow', 'CronCreate', 'Bash(run_in_background:true)'];
@@ -347,9 +335,9 @@ async function releaseDenies(st: RunState) {
  */
 async function whileAgentsRun<T>(st: RunState, run: () => Promise<T>): Promise<T> {
   await denyBackgroundWork(st);
-  // -w ends it with this process too, which a SIGINT exit or a kill leaves no `finally` to do. Unref'd, as it waits on
-  // this process, so this process mustn't wait on it. Without caffeinate (not macOS), the spawn fails, and nothing
-  // else changes.
+  // -w ends it when this process ends, since a SIGINT exit or a kill never reaches the `finally`. Unref'd, because it
+  // waits on this process, so this process mustn't wait on it. Without caffeinate (not macOS), the spawn fails, and
+  // nothing else changes.
   const awake = spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }).on('error', () => undefined);
   awake.unref();
   try {
@@ -359,8 +347,6 @@ async function whileAgentsRun<T>(st: RunState, run: () => Promise<T>): Promise<T
     await releaseDenies(st);
   }
 }
-
-// ───────────────────────── agent supervision ─────────────────────────
 
 export const labelOf = (a: AgentSpec) => a.label ?? (a.model ? `${a.agent}:${a.model}` : a.agent);
 
@@ -424,8 +410,6 @@ async function closeTerminal(st: RunState, terminalId: string): Promise<boolean>
   if (gone) st.activeTerminals = st.activeTerminals.filter((t) => t !== terminalId);
   return gone;
 }
-
-// ───────────────────────── gates ─────────────────────────
 
 /** `report`: a red gate that no longer gates, for the stage's reviewers to judge. */
 type GateResult = { ok: true; report?: string } | { ok: false; reason: string };
@@ -514,8 +498,6 @@ async function runGate(st: RunState, cfg: Config, stage: StageConfig): Promise<G
   };
 }
 
-// ───────────────────────── one stage ─────────────────────────
-
 type Outcome =
   | { kind: 'advance'; summary: string }
   | { kind: 'retry'; reason: string }
@@ -550,7 +532,7 @@ async function settleTurn(st: RunState, cfg: Config, stage: StageConfig, v: Verd
 const undoneNote = (files: string[]) =>
   `Your edits to ${g.firstTen(ticked(files))} were undone, because they're outside this stage's writable paths. The rest of your work is kept, committed at HEAD. If one of those files genuinely has to change, return a revert verdict targeting the stage that owns it.`;
 
-/** One author turn, settled. An outcome is why the stage can't go on to its checks. With none, `st.authored` is set. */
+/** Runs and settles one author turn. Returns why the stage can't go on to its checks, or nothing, with `st.authored` set. */
 async function authorTurn(st: RunState, cfg: Config, stage: StageConfig, author: AgentSpec): Promise<Outcome | undefined> {
   await writeContext(st, cfg, stage, 'author');
   // On record before the launch: if the driver dies or its commit fails before the turn is settled, a resume settles it.
@@ -644,8 +626,6 @@ async function runStage(st: RunState, cfg: Config, stage: StageConfig): Promise<
 
   return { kind: 'advance', summary: authorSummary ?? verdicts.map((v) => v.summary).join(' / ') };
 }
-
-// ───────────────────────── transitions ─────────────────────────
 
 async function pause(st: RunState, p: Pause) {
   if (st.watch?.rebasing) await abandonRebase(st);
@@ -871,11 +851,8 @@ async function ship(st: RunState, cfg: Config): Promise<string> {
   return r.code === 0 ? `PR: ${r.output.trim()}` : `Pushed ${st.branch}, but gh pr create failed; open the PR by hand.`;
 }
 
-// ───────────────────────── watching the PR ─────────────────────────
-
 type Watched = { kind: 'ended'; message: string } | { kind: 'pause'; message: string } | { kind: 'event'; ci?: string; feedback: string[] };
 
-/** A `gh` call's JSON, if it succeeded and printed any. */
 async function ghJson(st: RunState, args: string[]): Promise<{ json?: any; output: string }> {
   const r = await gh(st, args);
   try {
@@ -1036,8 +1013,8 @@ async function resolveConflicts(st: RunState, cfg: Config, stage: StageConfig): 
 }
 
 /**
- * Reads the run's PR until it merges or closes, CI fails on the head the run pushed, someone else with a role on the
- * repo comments, the base moves, or the human is needed.
+ * Reads the run's PR until it merges or closes, CI fails on the head the run pushed, a comment calls for a visit, a
+ * rebase onto the moved base conflicts or fails the gate, or the human is needed.
  */
 async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<Watched> {
   const days = cfg.limits.watchDays;
@@ -1123,8 +1100,6 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
   }
 }
 
-// ───────────────────────── setup ─────────────────────────
-
 /** Gets a new worktree ready for the first stage. False means the run paused. */
 export async function setUp(st: RunState, cfg: Config): Promise<boolean> {
   const fail = async (message: string) => {
@@ -1155,8 +1130,6 @@ export async function setUp(st: RunState, cfg: Config): Promise<boolean> {
   await save(st);
   return true;
 }
-
-// ───────────────────────── main loop ─────────────────────────
 
 export async function drive(st: RunState, cfg: Config) {
   const maxAttempts = cfg.limits.maxAttemptsPerStage;

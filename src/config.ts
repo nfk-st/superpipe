@@ -116,7 +116,6 @@ export async function operatorConfig(): Promise<Json> {
   return operator;
 }
 
-/** What a profile may set per stage. */
 const PROFILE_STAGE_KEYS = ['checks', 'extraWritable', 'extraForbidden', 'forbiddenExcept'];
 const STAGE_KEYS = ['id', 'human', 'author', 'interactive', 'reviewers', 'timeoutSec', 'writes', 'forbids', 'gate', 'commitType', 'approveRevert', 'pr', 'watch', ...PROFILE_STAGE_KEYS];
 const STAGE_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -146,7 +145,6 @@ async function loadTemplate(name: string): Promise<Json[]> {
   return stages;
 }
 
-/** Merges a layer's `stages.<id>` into the template's stage of that id. */
 function overlay(stages: Json[], over: unknown, source: string): Json[] {
   if (over === undefined) return stages;
   if (!isObject(over) || !Object.values(over).every(isObject)) throw new Error(`${source}: "stages" must map stage ids to objects.`);

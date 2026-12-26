@@ -49,9 +49,9 @@ const hasRole = (c: any) => ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(c.autho
 export function callsFor({ pr, reviews, inline, convo, viewer }: Reading, before: { seen?: string[]; visited?: string }, stage: string):
   { kind: 'pause'; message: string } | { kind: 'event'; ci?: string; feedback: string[]; given: string[] } | undefined {
   const head = pr.headRefOid;
-  // The steward comments as whoever gh is logged in as, so their comments aren't events: it would answer itself. Only
-  // one that starts with /superpipe is, which is how that person asks the steward something, and the steward is told
-  // never to start a comment so.
+  // The steward comments as whoever gh is logged in as, so comments from that account aren't events: the steward would
+  // answer itself. The exception is one that starts with /superpipe, which is how the person asks the steward something.
+  // The steward is told never to start a comment that way.
   // shortcut: an edit to a comment already given goes unseen. Compare `updated_at` too if reviewers come to rely on edits.
   const remarks = [
     ...reviews.filter((r) => r.body?.trim()).map((c) => ({ c, who: `Review by ${c.user?.login} (${c.state.toLowerCase().replace('_', ' ')})` })),
@@ -62,7 +62,7 @@ export function callsFor({ pr, reviews, inline, convo, viewer }: Reading, before
 
   const checks = newestChecks(pr.statusCheckRollup ?? []);
   const failed = checks.filter((c) => c.failed);
-  // All of them, so one visit answers every failure of this push. Comments don't wait for CI.
+  // Only once every check has finished, so one visit answers every failure of this push. Comments don't wait for CI.
   const ciFailed = failed.length > 0 && !checks.some((c) => c.pending);
   const list = failed.map((c) => `- ${c.name}${c.link ? `: ${c.link}` : ''}`).join('\n');
   const ci = ciFailed && before.visited !== head ? head : undefined;

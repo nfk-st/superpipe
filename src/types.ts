@@ -79,7 +79,6 @@ export interface Config {
     /** Globs the ship stage may touch. */
     changelog?: string[];
   };
-  /** In the order a run walks them. */
   stages: StageConfig[];
   /** `defaults.json` sets all but `maxReviewRounds`. */
   limits: {
@@ -153,7 +152,6 @@ export interface RunState {
   brief: string;
   /** The driver code's commit when the run started. The prompts and config are frozen, but the driver isn't. */
   driverCommit?: string;
-  /** False until setup has succeeded. */
   setupDone: boolean;
   /** The stage id the run is at. */
   current: string;
@@ -182,12 +180,16 @@ export interface RunState {
   history: HistoryEntry[];
   activeTerminals: string[];
   /**
-   * The watch stage's watch: when it began or the run was last resumed; the visit in progress, with the head whose failed
-   * CI it answers, if any; the head whose CI the last such visit answered, so CI still failing there pauses instead of
-   * looping; the comments and reviews (by node id) already given to a visit, and when the comment lists were last
-   * read; until GitHub shows the push that follows a rebase onto the moved base, the PR's head before it, the one head
-   * that push may replace; and, while that rebase is stopped on conflicts, the tip it's onto, the base it's from, and
-   * the files the stop left conflicted.
+   * The watch stage's watch.
+   * - since: when it began, or the run was last resumed.
+   * - visiting: the visit in progress, with the head whose failed CI it answers, if any.
+   * - visited: the head whose CI the last such visit answered, so CI still failing there pauses instead of looping.
+   * - seen: the comments and reviews (by node id) already given to a visit.
+   * - scannedAt: when the comment lists were last read.
+   * - rebasedFrom: the PR's head before a rebase onto the moved base, the one head the push that follows may replace.
+   *   Cleared once GitHub shows that push.
+   * - rebasing: while that rebase is stopped on conflicts, the tip it's onto, the base it's from, and the files the stop
+   *   left conflicted.
    */
   watch?: { since: string; visiting?: { ci?: string }; visited?: string; seen?: string[]; scannedAt?: string; rebasedFrom?: string; rebasing?: { onto: string; from: string; files: string[] } };
   /** The deny rules the driver added to the worktree's Claude Code settings, and whether it created the file, so it takes back only its own. */
