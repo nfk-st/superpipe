@@ -217,7 +217,7 @@ A **profile** holds a repo's facts and conventions: how to set it up and test it
 - **`stages.<id>`:** only `checks`, extra commands run after the author and before the gate, and `extraWritable`, `extraForbidden` and `forbiddenExcept`, which widen or narrow the stage's paths.
 - **`instructions`:** the repo's instruction file, if it's neither `AGENTS.md` nor `CLAUDE.md`. Without it, the driver points every agent at `AGENTS.md`, or else `CLAUDE.md`, which matters for Codex: it reads only `AGENTS.md` by itself.
 - **`ship.prBody`:** `"none"` for a repo whose PRs carry a title only, because a bot writes the summary. The PR is then opened with `--body ""`, and titled with the branch's first `feat`, `fix`, `refactor` or `perf` commit subject. The default, `"pr.md"`, uses the body the ship author writes.
-- **`ship.draftPr`, `ship.push` and `ship.baseBranch`:** default `true`, `true`, and origin's default branch.
+- **`ship.draftPr`, `ship.push` and `ship.baseBranch`:** default `true`, `true`, and origin's default branch. With `ship.push` false there's no PR to watch, so the run has no steward and is done after ship.
 - **`testsMustFailBeforeImplement`:** `false` turns red gates off.
 
 **Repo knowledge every agent needs belongs in the repo's committed `AGENTS.md`,** not in a profile. That way it reaches people and agents outside the pipeline too.

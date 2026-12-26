@@ -89,6 +89,10 @@ expect 'steward, last, watches the PR' stage steward '.watch == "pr"' $T/config.
 alt() { rm -rf $T/$1; cp -R $H $T/$1; jq "$3" $H/$2 > $T/$1/$2; }
 using() { local home=$1; shift; PIPELINE_HOME=$T/$home pipeline "$@"; }
 
+alt nopush repos/widget.json '. + { "ship": { "push": false } }'
+using nopush config --repo $REPO > $T/nopush.json
+expect 'with pushing off there is no PR to watch, so the run ends at ship' json '[.stages[].id][-2:] == ["approve-ship","ship"]' $T/nopush.json
+
 alt openspec repos/widget.json '. + { "preset": "openspec" } | del(.paths.spec, .paths.specDoc)'
 using openspec config --repo $REPO > $T/openspec.json
 expect "the openspec preset supplies the spec paths" json '.paths.specDoc == "openspec/changes/{slug}/"' $T/openspec.json

@@ -109,7 +109,7 @@ export interface Config {
   /** False turns every red gate off, for pure refactors. Default true. */
   testsMustFailBeforeImplement?: boolean;
   ship?: {
-    /** Push and open a PR at the stage marked `pr`. Default true. */
+    /** Push and open a PR at the stage marked `pr`. Default true. False also drops the watch stage, which would have no PR. */
     push?: boolean;
     draftPr?: boolean;
     /** "none": PRs get a title only, for repos where a bot writes the summary. Default "pr.md". */

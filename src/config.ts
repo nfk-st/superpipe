@@ -189,6 +189,8 @@ export async function resolveConfig(repo: string): Promise<Config> {
   stages = overlay(stages, Object.fromEntries(presetStages), `the ${preset} preset`);
   stages = overlay(stages, facts.stages, file);
   checkStages(stages);
+  // With nothing pushed there's no PR to watch, so the run ends at the stage before.
+  if ((top.ship as Json).push === false) stages = stages.filter((s) => !s.watch);
 
   const cfg = { ...top, stages };
   const missing = REQUIRED.filter((path) => path.split('.').reduce<unknown>((o, k) => (isObject(o) ? o[k] : undefined), cfg) === undefined);
