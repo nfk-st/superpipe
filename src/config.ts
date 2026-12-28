@@ -151,7 +151,8 @@ function overlay(stages: Json[], over: unknown = {}, source: string): Json[] {
 /** What only makes sense once every layer has had its say: an operator may give a stage its agents. */
 function checkStages(stages: Json[]) {
   for (const s of stages) {
-    const agents = Boolean(s.author) || (Array.isArray(s.reviewers) && s.reviewers.length > 0);
+    if (s.reviewers !== undefined && !Array.isArray(s.reviewers)) throw new Error(`stages.${s.id}.reviewers must be a list of agents, and it's ${JSON.stringify(s.reviewers)}.`);
+    const agents = Boolean(s.author) || (s.reviewers ?? []).length > 0;
     if (s.human && agents) throw new Error(`Stage ${s.id} is a human stage, so it can't have an author or reviewers.`);
     if (!s.human && !agents) throw new Error(`Stage ${s.id} has no author or reviewers. Give it one, or make it "human": true.`);
     if (s.interactive && !s.author) throw new Error(`Stage ${s.id} is interactive, so it needs an author to talk with you.`);
@@ -203,9 +204,16 @@ export async function resolveConfig(repo: string): Promise<Config> {
   const cfg = { ...top, stages };
   const missing = REQUIRED.filter((path) => path.split('.').reduce<unknown>((o, k) => (isObject(o) ? o[k] : undefined), cfg) === undefined);
   if (missing.length) throw new Error(`${file} is missing ${missing.join(', ')} (and neither ${DEFAULTS_FILE} nor ${OPERATOR_FILE} supplies them).`);
-  // An empty phrase would match every screen, so every failed turn would pause the run as an account problem.
-  const fp = top.fatalPhrases;
-  if (fp !== undefined && !(Array.isArray(fp) && fp.every((p) => typeof p === 'string' && p.trim()))) throw new Error(`fatalPhrases must be a list of non-empty strings, and it's ${JSON.stringify(fp)}.`);
+  // A lone string would be spread into its characters, each a path or a command. An empty fatal phrase would match every
+  // screen, so every failed turn would pause the run as an account problem.
+  const lists = [
+    ['fatalPhrases', top.fatalPhrases],
+    ['commands.checks', (top.commands as Json).checks],
+    ...stages.flatMap((s) => ['writes', 'forbids', 'extraWritable', 'extraForbidden', 'forbiddenExcept', 'checks'].map((k) => [`stages.${s.id}.${k}`, s[k]])),
+  ] as [string, unknown][];
+  for (const [name, v] of lists) {
+    if (v !== undefined && !(Array.isArray(v) && v.every((x) => typeof x === 'string' && x.trim()))) throw new Error(`${name} must be a list of non-empty strings, and it's ${JSON.stringify(v)}.`);
+  }
   // A misspelt path would otherwise stand for no globs, silently emptying a stage's paths.
   const known = new Set([...Object.keys(top.paths as Json), 'changelog']);
   for (const s of stages) {
