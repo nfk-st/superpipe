@@ -58,6 +58,14 @@ test("only a check's newest run counts, whatever order GitHub lists them in", ()
   }
 });
 
+test('a run cancelled for a newer run of its workflow is over, whatever that one skipped or called its jobs', () => {
+  const second = (o) => ({ detailsUrl: 'https://example.test/runs/2', ...o });
+  assert.equal(read({ checks: [run('CANCELLED'), run('SKIPPED', second())] }), undefined);
+  assert.equal(read({ checks: [run('CANCELLED'), run('SUCCESS', second({ name: 'test (ubuntu)' }))] }), undefined, 'cancelled before its matrix had names');
+  assert.equal(read({ checks: [run('CANCELLED'), run('SUCCESS', { name: 'summary' })] })?.ci, HEAD, 'a later job of the same run replaced nothing');
+  assert.equal(read({ checks: [run('CANCELLED'), run('SUCCESS', second({ workflowName: 'Docs' }))] })?.ci, HEAD, "nor did another workflow's");
+});
+
 test('CI still failing on the head the last visit answered pauses the run', () => {
   assert.deepEqual(read({ checks: [run('FAILURE')], visited: HEAD }), {
     kind: 'pause',

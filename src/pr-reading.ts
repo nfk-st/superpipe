@@ -28,11 +28,14 @@ function checkOf(c: Record<string, string>): Check {
 
 /**
  * The newest run of each check. GitHub also lists the runs it replaced, as when editing a PR's title starts a workflow
- * again, and an old failure there is over. A run still going is the newest, and one skipped judged nothing.
+ * again, and an old failure there is over. A run still going is the newest, and one skipped judged nothing. One cancelled
+ * for a newer run of its workflow is over too, though that one may have skipped the job or named it differently.
  * shortcut: two triggers of one workflow share a name, so one's pass can hide the other's failure. gh's JSON doesn't name the trigger; ask GraphQL for it if that bites.
  */
 function newestChecks(rollup: Record<string, string>[]): Check[] {
-  const runs = rollup.filter((c) => c.conclusion !== 'SKIPPED').map((c) => ({ check: checkOf(c), started: c.startedAt ?? '' }));
+  const runId = (c: Record<string, string>) => Number(c.detailsUrl?.match(/\/runs\/(\d+)/)?.[1] ?? 0);
+  const replaced = (c: Record<string, string>) => c.conclusion === 'CANCELLED' && c.workflowName && rollup.some((o) => o.workflowName === c.workflowName && runId(o) > runId(c));
+  const runs = rollup.filter((c) => c.conclusion !== 'SKIPPED' && !replaced(c)).map((c) => ({ check: checkOf(c), started: c.startedAt ?? '' }));
   runs.sort((a, b) => Number(a.check.pending) - Number(b.check.pending) || (a.started < b.started ? -1 : 1));
   return [...new Map(runs.map(({ check }) => [check.name, check] as const)).values()];
 }
