@@ -14,7 +14,8 @@ export interface Reading {
   viewer: string;
 }
 
-type Check = { name: string; link?: string; pending: boolean; failed: boolean };
+/** `held`: pending until a deployment protection rule lets it start, which mostly means until a person approves it. */
+type Check = { name: string; link?: string; pending: boolean; held?: boolean; failed: boolean };
 
 /**
  * gh's statusCheckRollup mixes check runs and commit statuses, each with its own words for the outcome. GitHub reports
@@ -22,7 +23,7 @@ type Check = { name: string; link?: string; pending: boolean; failed: boolean };
  */
 function checkOf(c: Record<string, string>): Check {
   if (c.__typename === 'StatusContext') return { name: c.context, link: c.targetUrl, pending: ['PENDING', 'EXPECTED'].includes(c.state), failed: ['FAILURE', 'ERROR'].includes(c.state) };
-  return { name: c.workflowName ? `${c.workflowName} / ${c.name}` : c.name, link: c.detailsUrl, pending: c.status !== 'COMPLETED', failed: ['FAILURE', 'TIMED_OUT', 'CANCELLED', 'STARTUP_FAILURE'].includes(c.conclusion) };
+  return { name: c.workflowName ? `${c.workflowName} / ${c.name}` : c.name, link: c.detailsUrl, pending: c.status !== 'COMPLETED', held: c.status === 'WAITING', failed: ['FAILURE', 'TIMED_OUT', 'CANCELLED', 'STARTUP_FAILURE'].includes(c.conclusion) };
 }
 
 /**
@@ -62,8 +63,10 @@ export function callsFor({ pr, reviews, inline, convo, viewer }: Reading, before
 
   const checks = newestChecks(pr.statusCheckRollup ?? []);
   const failed = checks.filter((c) => c.failed);
-  // Only once every check has finished, so one visit answers every failure of this push. Comments don't wait for CI.
-  const ciFailed = failed.length > 0 && !checks.some((c) => c.pending);
+  // Only once every check has finished, so one visit answers every failure of this push. Comments don't wait for CI, and
+  // CI doesn't wait for a held job, as few people approve one while the PR is red.
+  // shortcut: a commit status that stays pending until a person acts, such as Prow's `tide`, still holds a failure back. Cap how long a failure waits if that bites.
+  const ciFailed = failed.length > 0 && !checks.some((c) => c.pending && !c.held);
   const list = failed.map((c) => `- ${c.name}${c.link ? `: ${c.link}` : ''}`).join('\n');
   const ci = ciFailed && before.visited !== head ? head : undefined;
   if (!remarks.length) {

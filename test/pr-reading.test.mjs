@@ -34,6 +34,13 @@ test('but not while another check still runs', () => {
   assert.equal(read({ checks: [run('FAILURE'), status('PENDING')] }), undefined);
 });
 
+test("a job held for a person's approval doesn't hold back a failure, and hasn't failed", () => {
+  const held = (o) => run(undefined, { status: 'WAITING', name: 'deploy', ...o });
+  assert.equal(read({ checks: [run('FAILURE'), held()] })?.ci, HEAD);
+  assert.equal(read({ checks: [run('SUCCESS'), held()] }), undefined);
+  assert.equal(read({ checks: [run('FAILURE', { name: 'deploy', ...at('09:30') }), held()] }), undefined, 'though it is the newest run of its own check');
+});
+
 test('a check that timed out, was cancelled or never started has failed, and one that was skipped has not', () => {
   for (const c of ['TIMED_OUT', 'CANCELLED', 'STARTUP_FAILURE']) assert.equal(read({ checks: [run(c)] })?.ci, HEAD, c);
   for (const c of ['SKIPPED', 'NEUTRAL']) assert.equal(read({ checks: [run(c)] }), undefined, c);
