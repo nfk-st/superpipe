@@ -9,6 +9,13 @@ if (a[0] === 'repo' && a[1] === 'view') {
   say(JSON.stringify({ url: 'https://example.test/widget' }));
 }
 fs.appendFileSync(path.join(T, 'gh-calls'), `${a.join(' ')}\n`);
+const stopAt = path.join(T, 'stop-at-gh');
+if (fs.existsSync(stopAt)) {
+  fs.rmSync(stopAt);
+  const runs = path.join(T, 'run/runs');
+  process.kill(Number(fs.readFileSync(path.join(runs, fs.readdirSync(runs)[0], 'driver.pid'), 'utf8')), 'SIGINT');
+  await new Promise((r) => setTimeout(r, 5000));
+}
 const open = path.join(T, 'pr-open'); const url = 'https://example.test/pr/1';
 if (a[0] === 'pr' && a[1] === 'list') say(fs.existsSync(open) ? url : '');
 if (a[0] === 'pr' && a[1] === 'create') { fs.writeFileSync(path.join(T, 'gh-args'), a.join('\n') + '\n'); fs.writeFileSync(open, ''); say(url); }

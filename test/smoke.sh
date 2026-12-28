@@ -658,7 +658,11 @@ case "${FAKE_MODE:-}" in
     expect 'gh got an empty --body' test "$(grep -cx -- '--body' $T/gh-args)" = 1 -a -z "$(arg_after --body)"
     expect "titled with the feature's commit subject, not pr.md's" test "$(arg_after --title)" = 'feat: implement-author-0 visit 2'
     expect 'as a draft, from the run branch into main' test "$(arg_after --base)" = main -a "$(arg_after --head)" = $BR -a -n "$(grep -x -- '--draft' $T/gh-args)"
-    pipeline resume $ID --goto ship --note 'add the changelog line' 2>&1 | tee -a $T/resume.log
+    touch $T/stop-at-gh # just after ship's push
+    pipeline resume $ID --goto ship --note 'add the changelog line' 2>&1 | tee -a $T/resume.log || true
+    pipeline resume $ID 2>&1 | tee -a $T/resume.log
+    expect "a driver stopped between ship's push and its PR went on from there, with no new author" test "$(cat $FAKE_ROOT/count-ship-author-0)" = 3 -a ! -e $T/stop-at-gh
+    expect "the run's branch tracks origin's, so a git pull works in the worktree" test "$(git -C $WT config branch.$BR.remote) $(git -C $WT config branch.$BR.merge)" = "origin refs/heads/$BR"
     expect 'coming back through ship opened no second PR' test "$(grep -c '^pr create' $T/gh-calls)" = 1
     expect "and the push took ship's new commit to it" test "$(git -C $T/origin.git rev-parse refs/heads/$BR)" = "$(git -C $WT rev-parse HEAD)"
     pipeline resume $ID --approve 2>&1 | tee -a $T/resume.log

@@ -863,7 +863,6 @@ async function push(st: RunState) {
   const lease = there && !(await g.isAncestor(st.dir, there, head)) ? [`--force-with-lease=${st.branch}:${from}`] : [];
   await g.git(st.dir, ['push', ...lease, '-u', 'origin', st.branch]);
   st.pushed = head;
-  await save(st);
 }
 
 /** Pushes, and opens the PR unless one is already open. A failed push throws; a failed `gh` only reports, since the branch is up. */
@@ -1101,6 +1100,7 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
       } catch (e) {
         return { kind: 'pause', message: `Pushing failed: ${(e as Error).message}. Fix it and resume.` };
       }
+      await save(st);
       await log(st, `pushed ${head.slice(0, 8)} to the PR`);
     }
     if (pr.headRefOid !== head) {
