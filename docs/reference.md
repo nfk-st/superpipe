@@ -375,7 +375,7 @@ node --test test/check-target.test.mjs    # which jumps between stages need --ap
 FAKE_MODE=steward-comments bash test/smoke.sh   # one mode; smoke.sh's header says what each covers
 ```
 
-`test/matrix.sh` holds the full list of configurations, and a GitHub Action (`test.yml`) runs it on Linux on every push. The smoke's agents have no state hooks, so the driver polls; `FAKE_HOOKLESS=` (empty) exercises the `agents wait` path.
+`test/matrix.sh` holds the full list of configurations, and a GitHub Action (`test.yml`) runs it on Linux on every push. The smoke's agents have no state hooks, so the driver polls; `FAKE_HOOKLESS=` (empty) exercises the `agents wait` path. A shell test that passes deletes its temporary files, and one that fails says where they are.
 
 **Upstream:** a daily GitHub Action runs `test/upstream.mjs` against the newest Paradev CLI and Claude Code. It checks that every paradev command and flag superpipe passes still exists, that Claude Code still has the tools the deny rules name and the bypass-warning setting `start` reads, and that the trust keys `start` reads are unchanged. A failure opens or updates one issue labelled `upstream`. The file's header shows how to run it against your own versions.
 - It sees the newest releases, not the versions on your Mac. Codex's models need a login, so `start` checks those.

@@ -50,9 +50,10 @@ if [ "${1:-}" = --one ]; then
   exit
 fi
 
-LOGS=$(mktemp -d); export LOGS
+LOGS=$(mktemp -d) || exit 1; export LOGS
 printf '%s\n' "${!CONFIGS[@]}" | xargs -P "${JOBS:-8}" -n 1 bash "$HERE/matrix.sh" --one | tee "$LOGS/table"
 # Counted from the passes, so one that died without a line of its own has failed too.
 failed=$((${#CONFIGS[@]} - $(grep -cE '^[a-z-]+ +pass +[0-9]+ ok$' "$LOGS/table")))
-echo "${#CONFIGS[@]} configurations, $failed failed. Logs: $LOGS"
-[ "$failed" = 0 ]
+echo "${#CONFIGS[@]} configurations, $failed failed."
+[ "$failed" = 0 ] || { echo "Logs: $LOGS"; exit 1; }
+rm -rf "$LOGS"
