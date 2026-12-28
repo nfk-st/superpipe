@@ -163,8 +163,8 @@ export function subjectFor(stage: StageConfig, v: Partial<Pick<Verdict, 'subject
 }
 
 /** A whole `{paths.<name>}` entry stands for that profile path's globs. A path the profile doesn't set stands for none. */
-function expandPaths(cfg: Config, globs: string[] = []): string[] {
-  return globs.flatMap((x) => {
+function expandPaths(cfg: Config, globs?: string[] | null): string[] {
+  return (globs ?? []).flatMap((x) => {
     const name = x.match(/^\{paths\.(\w+)\}$/)?.[1];
     return name ? (cfg.paths as Record<string, string | string[] | undefined>)[name] ?? [] : x;
   });

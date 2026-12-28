@@ -57,9 +57,14 @@ rejects "as is a string where a stage's paths belong, which would stand for its 
 rejects 'or its checks' 'stages.implement.checks must be a list' repos/widget.json '.stages.implement.checks = "test -s src/add.sh"'
 rejects "or the repo's" 'commands.checks must be a list' repos/widget.json '.commands.checks = "npm run lint"'
 rejects "and a lone reviewer that isn't in a list, whose review would be skipped" 'stages.spec.reviewers must be a list of agents' config.json '.stages.spec.reviewers = { "agent": "codex" }'
-alt nulls config.json '.stages.spec.reviewers = null | .stages.spec.checks = null'
+alt nulls config.json '.stages.spec.reviewers = null | .stages.spec.checks = null | .stages.implement.writes = null | .stages.implement.forbids = null'
 using nulls config --repo $REPO > $T/nulls.json
 expect 'null clears a list the template or a preset gave' stage spec '.reviewers == null and .checks == null' $T/nulls.json
+expect "and a stage's paths, which then name no files" node --input-type=module -e '
+  const { writePolicy } = await import(process.argv[1]);
+  const cfg = JSON.parse((await import("node:fs")).readFileSync(process.argv[2], "utf8"));
+  if (writePolicy(cfg, "demo", cfg.stages.find((s) => s.id === "implement")).allows("src/add.sh")) process.exit(1);
+' $P/src/driver.ts $T/nulls.json
 git remote set-url origin git@github.com:acme/other.git
 expect 'a repo with no profile for its remote is refused' refused 'whose "remote" is github.com/acme/other' pipeline config --repo $REPO
 expect 'saying how to make one' grep -qF "run \`superpipe profile --repo $REPO\`" $T/refused.log
