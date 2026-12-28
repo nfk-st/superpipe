@@ -48,7 +48,7 @@ const TRUST = {
   claude: {
     name: 'Claude Code',
     env: 'PIPELINE_CLAUDE_CONFIG',
-    file: process.env.PIPELINE_CLAUDE_CONFIG ?? join(homedir(), '.claude.json'),
+    file: process.env.PIPELINE_CLAUDE_CONFIG ?? join(process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json'),
     trusted: (text: string, repo: string) => JSON.parse(text).projects?.[repo]?.hasTrustDialogAccepted === true,
   },
   codex: {
@@ -90,7 +90,7 @@ function installed(program: string) {
   return (process.env.PATH ?? '').split(delimiter).some((d) => d && runnable(join(d, program)));
 }
 
-const CLAUDE_SETTINGS = process.env.PIPELINE_CLAUDE_SETTINGS ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json');
+const CLAUDE_SETTINGS = process.env.PIPELINE_CLAUDE_SETTINGS ?? join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json');
 
 /**
  * Claude Code asks once per person, not per repo, whether to run with its permission prompts off, and like the trust

@@ -210,6 +210,7 @@ if [ -z "${FAKE_MODE:-}" ]; then # no mode changes what these check, so only the
   expect 'or whose only Claude Code is a custom agent' start_refused 'Run `claude --dangerously-skip-permissions`' PIPELINE_CLAUDE_SETTINGS=$T/claude-unaccepted.json PIPELINE_HOME=$T/run-only-glm
   expect 'which a lineup with no Claude Code never needs' start_refused "Codex hasn't trusted" PIPELINE_CLAUDE_SETTINGS=$T/claude-unaccepted.json PIPELINE_CODEX_CONFIG=$T/codex-untrusted.toml PIPELINE_HOME=$T/run-only-codex
   expect 'and which is read from CLAUDE_CONFIG_DIR' start_refused "to $T/claude-dir/settings.json" -u PIPELINE_CLAUDE_SETTINGS CLAUDE_CONFIG_DIR=$T/claude-dir
+  expect 'as is the trust in the repo' start_refused "going by $T/claude-dir/.claude.json" -u PIPELINE_CLAUDE_CONFIG CLAUDE_CONFIG_DIR=$T/claude-dir
   expect 'and so is a start with no paradev command, saying so' start_refused "\`no-such-paradev\` isn't on your PATH" PARADEV_BIN=no-such-paradev
   expect 'and a lineup using Codex where it has no config at all' start_refused "Codex hasn't trusted" PIPELINE_CODEX_CONFIG=$T/no-codex.toml
   alt run-badmodel templates/smoke.json '(.stages[] | select(.id == "tests")).author.model = "gpt-6-nope"'
