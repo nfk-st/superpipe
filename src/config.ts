@@ -151,7 +151,7 @@ function overlay(stages: Json[], over: unknown = {}, source: string): Json[] {
 /** What only makes sense once every layer has had its say: an operator may give a stage its agents. */
 function checkStages(stages: Json[]) {
   for (const s of stages) {
-    if (s.reviewers !== undefined && !Array.isArray(s.reviewers)) throw new Error(`stages.${s.id}.reviewers must be a list of agents, and it's ${JSON.stringify(s.reviewers)}.`);
+    if (s.reviewers != null && !Array.isArray(s.reviewers)) throw new Error(`stages.${s.id}.reviewers must be a list of agents, and it's ${JSON.stringify(s.reviewers)}.`);
     const agents = Boolean(s.author) || (s.reviewers ?? []).length > 0;
     if (s.human && agents) throw new Error(`Stage ${s.id} is a human stage, so it can't have an author or reviewers.`);
     if (!s.human && !agents) throw new Error(`Stage ${s.id} has no author or reviewers. Give it one, or make it "human": true.`);
@@ -212,7 +212,7 @@ export async function resolveConfig(repo: string): Promise<Config> {
     ...stages.flatMap((s) => ['writes', 'forbids', 'extraWritable', 'extraForbidden', 'forbiddenExcept', 'checks'].map((k) => [`stages.${s.id}.${k}`, s[k]])),
   ] as [string, unknown][];
   for (const [name, v] of lists) {
-    if (v !== undefined && !(Array.isArray(v) && v.every((x) => typeof x === 'string' && x.trim()))) throw new Error(`${name} must be a list of non-empty strings, and it's ${JSON.stringify(v)}.`);
+    if (v != null && !(Array.isArray(v) && v.every((x) => typeof x === 'string' && x.trim()))) throw new Error(`${name} must be a list of non-empty strings, and it's ${JSON.stringify(v)}.`);
   }
   // A misspelt path would otherwise stand for no globs, silently emptying a stage's paths.
   const known = new Set([...Object.keys(top.paths as Json), 'changelog']);
