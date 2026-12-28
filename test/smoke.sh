@@ -227,6 +227,7 @@ if [ -z "${FAKE_MODE:-}" ]; then # no mode changes what these check, so only the
   expect 'a malformed --branch is refused' refused "isn't a valid git branch name" pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch 'feat/..demo'
   expect 'and so is a slug whose branch gh would read as a PR number' refused 'would take a branch called 142 for pull request 142' pipeline start --slug 142 --brief $T/brief.md --repo $REPO
   expect 'or a --branch it would' refused 'would take a branch called #142 for pull request 142' pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch '#142'
+  expect 'or a --branch that is the base, whose work would go straight to it with no PR' refused 'main is the branch the PR merges into' pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch main
   expect "a lineup agent whose program is only Paradev's wrapper is refused" refused "The lineup uses codex, whose program \`wrapped-cli\` isn't on your PATH" agent_missing start --slug demo --brief $T/brief.md --repo $REPO
   alt run-noagent templates/smoke.json '(.stages[] | select(.id == "review")).reviewers += [{ "agent": "nope" }]'
   expect "and so is one Paradev doesn't have" refused "The lineup uses agent \"nope\", which Paradev doesn't have." using run-noagent start --slug demo --brief $T/brief.md --repo $REPO
