@@ -350,6 +350,7 @@ if [ "${FAKE_MODE:-}" != cap ]; then # before specrevise's resume, which would i
 fi
 if [ "${FAKE_MODE:-}" = specrevise ]; then
   expect 'a fourth review round without acceptance paused the run at spec' jq -e '.current == "spec" and .status == "paused" and (.pause.message | startswith("spec went 4 review rounds"))' $R/state.json
+  echo 'AC-3 (the human, mid-stage): print one number' >> $WT/$SPECFILE
   pipeline resume $ID > $T/resume-rounds.log 2>&1
 fi
 expect 'the run paused for approval at approve-spec' paused_at approve-spec
@@ -461,6 +462,7 @@ case "${FAKE_MODE:-}" in
     expect "the turn's edit outside it was undone, costing an attempt" section_has 'steward-author-0 #3' 'Address this first' 'Your edits to `src/add.sh`, `venv/'
     expect 'as were the thousands of files it made' section_has 'steward-author-0 #3' 'Address this first' '.py` and 3991 more were undone'
     expect 'on a turn that still had the stop to resolve' section_has 'steward-author-0 #3' 'Address this first' 'conflicts in `CHANGELOG.md`'
+    expect "a conflict turn wasn't told to update the stage's earlier work" lacks section_has 'steward-author-0 #2' 'Address this first' 'This stage ran before'
     expect 'a turn that left the markers, and staged them, cost another' section_has 'steward-author-0 #4' 'Address this first' 'Conflict markers remain in `CHANGELOG.md`'
     expect 'with that file still the one to resolve, though git no longer lists it as conflicted' section_has 'steward-author-0 #4' 'Paths' 'You may modify only the files with conflicts: `CHANGELOG.md`'
     expect 'leaving the last turn of the budget' visit_has 'steward-author-0 #4' 'Attempt: 3 of 3'
@@ -662,6 +664,9 @@ case "${FAKE_MODE:-}" in
     expect "a retry mid-revision still carried the round's reason" section_has 'spec-author-0 #3' 'Address this first' 'Round 1: AC-1 contradicts section 3.'
     expect 'alongside why it was retried' section_has 'spec-author-0 #3' 'Address this first' 'Your edits to `src/stray.sh`, `venv/'
     expect 'naming only the first ten of the thousands of files undone' section_has 'spec-author-0 #3' 'Address this first' '.py` and 3991 more were undone'
+    expect "after the human's edit at the pause, the author was told its work is still in place" section_has 'spec-author-0 #6' 'Address this first' 'This stage ran before, and its work is still in the tree'
+    expect "and the reviewer to look past this visit's diff, which starts at that edit" section_has 'spec-reviewer-1 #5' 'What you are reviewing' "Review all of the stage's work in its paths"
+    expect 'neither of which was said before the pause' lacks grep -q 'This stage ran before' <(awk '/^===== spec-author-0 #6/ { exit } 1' $C)
     expect "the driver left the person's unreadable settings alone" grep -q "settings.local.json isn't valid JSON" $R/log.jsonl ;;
   badrevert)
     expect "implement's forward revert got a nudge offering only earlier stages with an author" grep -qF 'must be one of spec, tests for a revert' $R/log.jsonl
@@ -697,7 +702,7 @@ case "${FAKE_MODE:-}" in steward*) expect 'because its PR merged' grep -q '"msg"
 expect "the run ended on its own branch, though ship's author switched to another" test "$(git -C $WT branch --show-current)" = $BR
 HUMAN='chore: edits made while the run was paused' # the spec edit at the approval pause
 case "${FAKE_MODE:-}" in
-  specrevise) SUBJECTS="docs: spec-author-0 visit 6|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;;
+  specrevise) SUBJECTS="docs: spec-author-0 visit 5|$HUMAN|docs: spec-author-0 visit 6|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;;
   badrevert) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|test: tests-author-0 visit 3|feat: implement-author-0 visit 2|chore: ship-author-0 visit 1" ;;
   reviewfail) SUBJECTS="docs: spec-author-0 visit 2|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 4|chore: ship-author-0 visit 1" ;;
   interrupt) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 3|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;;

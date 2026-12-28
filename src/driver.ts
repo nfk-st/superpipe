@@ -238,6 +238,8 @@ async function writeContext(st: RunState, cfg: Config, stage: StageConfig, role:
     out.push('', '## Address this first');
     if ((await g.head(st.dir)) !== start) {
       out.push(`Your previous draft is still in place, committed at HEAD: \`git diff ${start} HEAD\`. Revise it to address the points below. Do not start over, and keep everything that was not criticised.`);
+    } else if (revisited && !st.revisit && !stage.watch) { // each of a watch's visits answers something new
+      out.push('This stage ran before, and its work is still in the tree, with any edits the human has made to it. Update it to address the points below. Do not start over, and keep everything that was not criticised.');
     }
     out.push('');
     for (const f of st.feedback) out.push(f, '');
@@ -728,6 +730,8 @@ async function keepHumanEdits(st: RunState, before: string) {
   if (edited.length) await g.commitAll(st.dir, 'chore: edits made while the run was paused');
   const now = await g.head(st.dir);
   if (now === before) return;
+  // What the stage had committed is now earlier work, which its author and reviewers are told of only on a new visit.
+  if (before !== st.stageStart[st.current]) record(st, st.current, 'enter', `at ${now.slice(0, 8)}, after the human's edits`);
   st.stageStart[st.current] = now;
   await log(st, `kept what the human changed while the run was paused${edited.length ? `, committing ${g.firstTen(edited)}` : ''}`);
 }
