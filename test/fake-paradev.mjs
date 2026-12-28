@@ -276,4 +276,4 @@ if (c1 === 'agents' && c2 === 'wait' && process.env.FAKE_MODE === 'watchfail') {
 }
 if (c1 === 'agents' && c2 === 'wait' && fs.existsSync(gone)) { process.stderr.write('fake: the agent exited'); process.exit(1); }
 if (c1 === 'agents' && c2 === 'wait') out({ terminalId: flag('terminal'), state: 'idle', lastEventType: 'Stop' });
-if (c1 === 'agents' && c2 === 'explain') out({ state: process.env.FAKE_HOOKLESS ? 'none' : fs.existsSync(gone) ? 'exited' : 'idle', because: 'fake', details: [], lastEventType: null, lastEventAt: null });
+if (c1 === 'agents' && c2 === 'explain') out({ state: process.env.FAKE_HOOKLESS ? 'starting' : fs.existsSync(gone) ? 'exited' : 'idle', because: 'fake', details: [], lastEventType: null, lastEventAt: null });

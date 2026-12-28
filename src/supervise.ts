@@ -98,14 +98,18 @@ export async function supervise(o: SuperviseOpts): Promise<AgentResult> {
   return byPolling(o);
 }
 
-/** Hooked agents leave "none" within ~2s of launch on 1.39; a slower one just falls back to polling. */
+/**
+ * An agent with no hooks shows as "starting" for as long as it runs, or as "none" if its command starts with `exec`.
+ * One with hooks shows as "starting" only until it takes its prompt: within 15s in 320 launches of Claude and Codex.
+ * A slower one just falls back to polling.
+ */
 async function reportsState(o: SuperviseOpts): Promise<boolean> {
-  const until = Date.now() + Number(process.env.PIPELINE_STATE_GRACE_MS ?? 15_000);
+  const until = Date.now() + Number(process.env.PIPELINE_STATE_GRACE_MS ?? 60_000);
   for (;;) {
     const ex = await sup.agentsExplain(o.workspaceId, o.terminalId).catch(() => null);
-    if (ex && ex.state !== 'none') return true;
+    if (ex && ex.state !== 'none' && ex.state !== 'starting') return true;
     const left = until - Date.now();
-    if (left <= 0) return false;
+    if (left <= 0 || existsSync(o.verdictAbs)) return false;
     await sleep(Math.min(1000, left));
   }
 }

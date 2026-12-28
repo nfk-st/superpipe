@@ -334,7 +334,7 @@ git -C <repo> branch -D <branch>               # -D: a rebase or squash merge le
 
 ## Supervision
 
-The driver watches an agent with `agents wait`. It polls instead for any agent that reports no state after launch, and logs "reports no state hooks" when it does.
+The driver watches an agent with `agents wait`. It polls instead for any agent that reports no state within a minute of its launch, and logs "reports no state hooks" when it does.
 
 Polling looks for the verdict file, checks `terminals list` for an exited process, and treats a screen unchanged for `limits.stallSec` as idle. The stock Claude and Codex presets bypass permission prompts, so a quiet screen is normally not a prompt.
 
