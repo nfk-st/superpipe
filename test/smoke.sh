@@ -435,6 +435,7 @@ case "${FAKE_MODE:-}" in
     rewatch 3 # again after the steward's visit
     expect 'an edit made after the driver was stopped was kept by the resume, as a commit, though a commit was made then too' git -C $WT cat-file -e HEAD:tests/stopped.test.sh
     expect 'that commit got the steward a visit rather than a push, as it broke the tests' section_has 'steward-author-0 #1' 'Address this first' "The green gate fails on commits the PR doesn't have yet"
+    expect 'and the command it was given showed it that commit' grep -q 'chore: break it by hand' <(git -C $WT log -p "$(grep -o 'git log -p [^`]*\.\.HEAD' "$C" | head -1 | cut -d' ' -f4)" 2>&1)
     expect 'a commit made while the driver pushed went out with the next push' synced
     echo true > $WT/tests/watching.test.sh
     pauses

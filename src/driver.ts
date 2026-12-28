@@ -1094,7 +1094,7 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
       if (watch.gated !== head) {
         const gate = await gateToPush(st, cfg, stage);
         // A pass is pushed at the next poll, as the PR may have ended while the gate ran.
-        return gate.ok ? undefined : { kind: 'event', feedback: [`The green gate fails on commits the PR doesn't have yet, so the driver hasn't pushed them. Some may be the human's own. To see them: \`git log -p origin/${st.branch}..HEAD\`. Make the gate pass:\n\n${gate.reason}`] };
+        return gate.ok ? undefined : { kind: 'event', feedback: [`The green gate fails on commits the PR doesn't have yet, so the driver hasn't pushed them. Some may be the human's own. To see them: \`git log -p ${pr.headRefOid.slice(0, 8)}..HEAD\`. Make the gate pass:\n\n${gate.reason}`] };
       }
       try {
         await push(st);
