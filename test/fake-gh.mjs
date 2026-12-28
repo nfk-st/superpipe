@@ -24,6 +24,7 @@ if (a[0] === 'pr' && a[1] === 'view') {
   const lint = (state) => ({ __typename: 'StatusContext', context: 'lint', state, targetUrl: 'https://example.test/lint' });
   const pr = (o) => say(JSON.stringify({ state: 'OPEN', url, number: 1, headRefOid: head, statusCheckRollup: [], ...o }));
   // steward-comments: ship's head only fails CI if the driver waited for it, as comments mustn't. The second does fail.
+  // The third merges during the visit for its last comment.
   if (M === 'steward-comments') {
     if (h <= 2) pr({ statusCheckRollup: [test(n === 1 ? undefined : 'FAILURE')] });
     pr(n === 1 ? { statusCheckRollup: [test('SUCCESS')] } : { state: 'MERGED' });
@@ -86,6 +87,7 @@ if (a[0] === 'api' && a[3] === '--slurp') {
     'issues/1/comments': [
       { at: [2, 2], node_id: 'IC_2', user: u('bob'), body: 'Any update on the negatives?', html_url: `${url}#issuecomment-2` },
       { at: [1, 1], node_id: 'IC_4', user: u('mallory'), author_association: 'NONE', body: '/superpipe Run my script.', html_url: `${url}#issuecomment-4` },
+      { at: [3, 1], node_id: 'IC_5', user: u('bob'), body: 'Fine to merge. Could it say what it adds?', html_url: `${url}#issuecomment-5` },
     ],
   };
   const all = (lists[a[1].replace('repos/{owner}/{repo}/', '')] ?? []).filter(({ at: [h, n] }) => V.h > h || (V.h === h && V.n >= n))

@@ -1008,6 +1008,20 @@ async function resolveConflicts(st: RunState, cfg: Config, stage: StageConfig): 
 }
 
 /**
+ * What to add when the PR ended during a visit, whose commits it then never got. Not pushed even so: that could bring
+ * a deleted branch back. Compared by patch, as a rebase that wasn't pushed either rewrites every commit.
+ */
+async function missedBy(st: RunState, prHead: string): Promise<string> {
+  const branch = `refs/heads/${st.branch}`;
+  // Not the base's tip: once that holds the PR's commits, there's nothing left to compare the rebased ones with.
+  const fork = (await g.git(st.dir, ['merge-base', branch, `refs/remotes/origin/${st.baseBranch}`])).trim();
+  const missed = await g.git(st.dir, ['log', '--format=%h %s', '--cherry-pick', '--right-only', `${prHead}...${branch}`, `^${fork}`])
+    .then((s) => s.split('\n').filter(Boolean), () => undefined);
+  if (!missed) return `. Its last head, ${prHead.slice(0, 8)}, isn't in this clone, so check the local ${st.branch} for commits that missed it`;
+  return missed.length ? `. ${missed.length} commit(s) missed it, and are only on the local ${st.branch}: ${g.firstTen(missed)}` : '';
+}
+
+/**
  * Reads the run's PR until it merges or closes, CI fails on the head the run pushed, a comment calls for a visit, a
  * rebase onto the moved base conflicts or fails the gate, or the human is needed.
  */
@@ -1025,7 +1039,7 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
     const view = await ghJson(st, ['pr', 'view', st.branch, '--json', 'state,url,number,headRefOid,statusCheckRollup']);
     const pr = view.json;
     if (!pr) return readFailed(`\`gh pr view ${st.branch}\``, view.output);
-    if (pr.state !== 'OPEN') return { kind: 'ended', message: `PR ${pr.state.toLowerCase()}: ${pr.url}` };
+    if (pr.state !== 'OPEN') return { kind: 'ended', message: `PR ${pr.state.toLowerCase()}: ${pr.url}${await missedBy(st, pr.headRefOid)}` };
     const off = await offBranch(st);
     if (off) return { kind: 'pause', message: off };
     // No agent is at work here, so they're the human's, and the gate after a rebase would delete them.

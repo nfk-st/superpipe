@@ -101,7 +101,7 @@ echo '{ "limits": { "stallSec": 1 }, "template": "smoke" }' > $H/config.json
 #   fixes the code. GitHub reports the old head for a moment, then the PR merges. steward-idle's PR first
 #   has someone else's push on it, then passes CI and never merges, until the watch runs out, twice. steward-comments'
 #   PR gets comments while CI runs, then a reply in a thread, then CI fails alongside a new comment; the steward answers
-#   each as a visit, and the PR merges. test/pr-reading.test.mjs has the rules for what counts.
+#   each as a visit. The PR merges during the last, whose commit misses it. test/pr-reading.test.mjs has the rules for what counts.
 #   steward-rebase's main moves under the PR four times: cleanly; in a way the
 #   rebased branch fails the gate on, which the steward fixes; with conflicts at two stops, which the steward resolves
 #   turn by turn; then with one it blocks on. The human starts a rebase and leaves it, the driver dies mid-turn, and a
@@ -443,7 +443,10 @@ case "${FAKE_MODE:-}" in
     expect 'without the comments the first visit had' lacks visit_has 'steward-author-0 #2' 'Quote $1 and $2.'
     expect "CI failing on the head that visit left unchanged still got a visit, as the visit answered only comments" section_has 'steward-author-0 #3' 'Address this first' "CI failed on the PR's head"
     expect 'along with the comment that came with it' section_has 'steward-author-0 #3' 'Address this first' '  > Any update on the negatives?'
-    expect 'after the first look, the comment lists were re-read with since' grep -qF -- '--slurp --method GET -f since=' $T/gh-calls ;;
+    expect 'after the first look, the comment lists were re-read with since' grep -qF -- '--slurp --method GET -f since=' $T/gh-calls
+    LATE=$(git -C $WT log -1 --format='%h %s')
+    expect 'the commit of a visit the PR merged during was not pushed' test "$(git -C $T/origin.git log -1 --format=%s $BR)" = 'fix: steward-author-0 visit 3' -a "${LATE#* }" = 'fix: steward-author-0 visit 4'
+    MISSED=". 1 commit(s) missed it, and are only on the local $BR: $LATE" ;;
   steward-rebase)
     B1=$(git -C $T/origin.git rev-parse main~3) B2=$(git -C $T/origin.git rev-parse main~2) B3=$(git -C $T/origin.git rev-parse main~1) B4=$(git -C $T/origin.git rev-parse main)
     F1=$(jq -r '.heads[2]' $T/gh-views.json) F2=$(jq -r '.heads[3]' $T/gh-views.json)
@@ -698,7 +701,7 @@ case "${FAKE_MODE:-}" in
 esac
 
 expect 'run reached DONE' jq -e '.status == "done"' $R/state.json
-case "${FAKE_MODE:-}" in steward*) expect 'because its PR merged' grep -q '"msg":"PR merged: https://example.test/pr/1"' $R/log.jsonl ;; esac
+case "${FAKE_MODE:-}" in steward*) expect 'because its PR merged, naming any commits that missed it' grep -qF "\"msg\":\"PR merged: https://example.test/pr/1${MISSED:-}\"" $R/log.jsonl ;; esac
 expect "the run ended on its own branch, though ship's author switched to another" test "$(git -C $WT branch --show-current)" = $BR
 HUMAN='chore: edits made while the run was paused' # the spec edit at the approval pause
 case "${FAKE_MODE:-}" in
@@ -711,7 +714,7 @@ case "${FAKE_MODE:-}" in
   cap) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|test: a case the human adds while paused|chore: ship-author-0 visit 1" ;;
   openspec-bad) SUBJECTS="docs: spec-author-0 visit 2|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 3|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;;
   steward) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 3" ;; # the loop-back and steward's second visit changed nothing
-  steward-comments) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 1|fix: steward-author-0 visit 3" ;; # steward's second visit only replied
+  steward-comments) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 1|fix: steward-author-0 visit 3|fix: steward-author-0 visit 4" ;; # steward's second visit only replied
   steward-unmarked) SUBJECTS="docs: main starts a changelog|refactor: main changes old.sh|test: main adds a test|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;; # ship's second visit changed nothing
   steward-steer) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|$HUMAN|$HUMAN|feat: implement-author-0 visit 4" ;; # ship's second visit changed nothing
   steward-rebase) SUBJECTS="docs: main moves on|feat: main changes what add.sh must do|docs: main starts a changelog|docs: main rewrites its changelog|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 1" ;; # main's commits first, under the run's

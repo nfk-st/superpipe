@@ -323,6 +323,7 @@ paradev workspaces archive <ws-id> --local     # the workspace line of `superpip
 git -C <repo> branch -D <branch>               # -D: a rebase or squash merge leaves the branch's own commits off main
 ```
 
+- **Before you delete the branch, read the run's last lines.** If the PR merged or closed while the steward was working, that visit's commits aren't pushed. The `PR merged` line names them.
 - The archive hides the workspace at once, but the host deletes its worktree folder only after its retention setting, 1 day by default. It saves uncommitted changes to `refs/paradev/archived/<ws-id>` first, and keeps the branch (`paradev workspaces archive --help`, CLI 2.0.23).
 - The branch delete is refused until the worktree is gone, so run it once the host has deleted the workspace. To remove it now instead, run `paradev workspaces delete <ws-id> --local` in place of the archive: that loses uncommitted changes and can't be undone.
 - Paradev gives a worktree's removal 120 seconds ([workspace-cleanup.ts](https://github.com/ParadevAI/Paradev/blob/desktop-v2.0.23/packages/host-service/src/trpc/router/workspace-cleanup/workspace-cleanup.ts), read 25 Dec 2026), and a worktree with a full pnpm install can take longer. If a delete fails with "Failed to verify worktree removal", run it again: the workspace stays put and can be retried.
