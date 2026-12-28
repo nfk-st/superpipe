@@ -281,6 +281,15 @@ async function start(o: { slug?: string; brief?: string; repo?: string; branch?:
   await g.git(repo, ['check-ref-format', '--branch', branch]).catch(() => { throw new Error(`--branch ${branch} isn't a valid git branch name`); });
   if (/^#?\d+$/.test(branch)) throw new Error(`gh would take a branch called ${branch} for pull request ${branch.replace('#', '')}, so the run could watch the wrong PR. Name another with --branch, such as feat/${branch.replace('#', '')}.`);
   if (branch === baseBranch) throw new Error(`${branch} is the branch the PR merges into, so the run's work would go straight to it with no PR. Name another with --branch, such as feat/${o.slug === branch ? 'my-change' : o.slug}.`);
+  // Paradev would check either out as it is, so the run would start from commits its reviewers are never shown.
+  const taken = async (ref: string) => g.git(repo, ['rev-parse', '--verify', '--quiet', ref]).then(() => true, () => false);
+  const exists = (name: string, startOver: string) => new Error(`The branch ${name} already exists, and the run would build on its commits and put them in its PR. Resume its run, or start on another --branch. ${startOver}`);
+  if (await taken(`refs/heads/${branch}`)) {
+    throw exists(branch, `To start over on this one, delete its workspace if it has one, then the branch: \`paradev workspaces list --local --search ${branch}\` gives the workspace's id (with --archived too, if you archived it), \`paradev workspaces delete <id> --local\` loses its uncommitted changes for good, and \`git -C ${repo} branch -D ${branch}\` its commits.`);
+  }
+  if (await taken(`refs/remotes/origin/${branch}`)) {
+    throw exists(`origin/${branch}`, `If an earlier run left it, delete it on origin if it's still there, then here with \`git -C ${repo} branch -dr origin/${branch}\`.`);
+  }
   await checkAgents(repo, cfg);
   await checkGh(repo, cfg);
   await checkAgentTrust(repo, cfg);

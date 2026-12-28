@@ -471,7 +471,7 @@ superpipe can't reach the repo through `gh`, GitHub's command-line tool. (The te
 
 A run has to start from the code its pull request will merge into. Push those commits, or move them to another branch, then start again.
 
-### `A workspace for … already exists`
+### `The branch … already exists`
 
 An earlier run used the same slug. Start again with a different `--slug`. Or, if that run isn't finished, continue it with `superpipe resume RUN_ID`.
 

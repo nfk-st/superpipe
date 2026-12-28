@@ -228,6 +228,9 @@ if [ -z "${FAKE_MODE:-}" ]; then # no mode changes what these check, so only the
   expect 'and so is a slug whose branch gh would read as a PR number' refused 'would take a branch called 142 for pull request 142' pipeline start --slug 142 --brief $T/brief.md --repo $REPO
   expect 'or a --branch it would' refused 'would take a branch called #142 for pull request 142' pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch '#142'
   expect 'or a --branch that is the base, whose work would go straight to it with no PR' refused 'main is the branch the PR merges into' pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch main
+  git branch left-over && git update-ref refs/remotes/origin/theirs HEAD
+  expect 'or one that exists, whose commits the run would build on' refused 'The branch left-over already exists' pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch left-over
+  expect 'or that only origin has' refused 'The branch origin/theirs already exists' pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch theirs
   expect "a lineup agent whose program is only Paradev's wrapper is refused" refused "The lineup uses codex, whose program \`wrapped-cli\` isn't on your PATH" agent_missing start --slug demo --brief $T/brief.md --repo $REPO
   alt run-noagent templates/smoke.json '(.stages[] | select(.id == "review")).reviewers += [{ "agent": "nope" }]'
   expect "and so is one Paradev doesn't have" refused "The lineup uses agent \"nope\", which Paradev doesn't have." using run-noagent start --slug demo --brief $T/brief.md --repo $REPO
@@ -810,8 +813,9 @@ expect "the copied contract is the run's frozen one, with the marker added after
 expect 'the launch prompt names CLAUDE.md' grep -q '^2\. CLAUDE\.md$' "$C"
 expect 'context.md has a Spec format section' grep -q '^## Spec format$' "$C"
 expect 'setup ran and logged' grep -q installing "$R/artifacts/setup.log"
-expect 'a second start for the same slug is refused, as its workspace exists' refused 'already exists' pipeline start --slug demo --brief $T/brief.md --repo $REPO
-expect 'naming the workspace to delete to start over' grep -qF 'paradev workspaces delete ws1 --local' $T/refused.log
+# By its branch, or in ship mode, whose branch isn't the slug, by its workspace.
+expect 'a second start for the same slug is refused' refused 'already exists' pipeline start --slug demo --brief $T/brief.md --repo $REPO
+expect 'saying to delete the workspace to start over' grep -qE 'paradev workspaces delete (<id>|ws1) --local' $T/refused.log
 expect 'and leaves no second run behind' test "$(ls $PIPELINE_HOME/runs | wc -l)" -eq 1
 expect 'resuming the finished run is refused' refused 'already done' pipeline resume $ID
 if [ "${FAKE_MODE:-}" = cap ]; then
