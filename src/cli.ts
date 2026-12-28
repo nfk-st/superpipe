@@ -288,8 +288,10 @@ async function start(o: { slug?: string; brief?: string; repo?: string; branch?:
   if (await taken(`refs/heads/${branch}`)) {
     throw exists(branch, `To start over on this one, delete its workspace if it has one, then the branch: \`paradev workspaces list --local --search ${branch}\` gives the workspace's id (with --archived too, if you archived it), \`paradev workspaces delete <id> --local\` loses its uncommitted changes for good, and \`git -C ${repo} branch -D ${branch}\` its commits.`);
   }
-  if (await taken(`refs/remotes/origin/${branch}`)) {
-    throw exists(`origin/${branch}`, `If an earlier run left it, delete it on origin if it's still there, then here with \`git -C ${repo} branch -dr origin/${branch}\`.`);
+  // Asked too, as this clone may never have fetched it, and then ship's push would be refused, hours from now.
+  const onOrigin = () => g.git(repo, ['ls-remote', 'origin', `refs/heads/${branch}`]).then((s) => s !== '', () => false);
+  if ((await taken(`refs/remotes/origin/${branch}`)) || (await onOrigin())) {
+    throw exists(`origin/${branch}`, `If an earlier run left it, delete it on origin if it's still there. If this clone still lists it, \`git -C ${repo} branch -dr origin/${branch}\` clears that.`);
   }
   await checkAgents(repo, cfg);
   await checkGh(repo, cfg);

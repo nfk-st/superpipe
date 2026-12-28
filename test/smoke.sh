@@ -267,6 +267,8 @@ else # ship's origin doesn't exist until its first push has failed
   expect 'and so is one that has diverged' refused 'main has diverged from origin/main (1 ahead, 1 behind)' pipeline start --slug demo --brief $T/brief.md --repo $REPO
   expect 'saying to rebase it' grep -qF 'Rebase it onto origin/main' $T/refused.log
   git reset -q --hard HEAD~1 # only behind now, which start fast-forwards
+    git -C $T/origin.git branch unfetched main
+    expect "a --branch that's on origin is refused, though this clone never fetched it" refused 'The branch origin/unfetched already exists' pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch unfetched
   if [ -n "$OS" ]; then
     expect 'a slug naming a living spec that only origin has yet is refused' refused 'origin/main already has openspec/specs/x' pipeline start --slug x --brief $T/brief.md --repo $REPO
     expect "and so is a slug OpenSpec wouldn't take as a change name" refused '--slug must be an OpenSpec change name' pipeline start --slug 9lives --brief $T/brief.md --repo $REPO
