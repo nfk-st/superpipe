@@ -34,7 +34,11 @@ function checkOf(c: Record<string, string>): Check {
  */
 function newestChecks(rollup: Record<string, string>[]): Check[] {
   const runId = (c: Record<string, string>) => Number(c.detailsUrl?.match(/\/runs\/(\d+)/)?.[1] ?? 0);
-  const replaced = (c: Record<string, string>) => c.conclusion === 'CANCELLED' && c.workflowName && rollup.some((o) => o.workflowName === c.workflowName && runId(o) > runId(c));
+  const began = (id: number) => Math.min(...rollup.filter((c) => runId(c) === id).map((c) => Date.parse(c.startedAt)).filter((t) => t > 0));
+  // A job that timed out shows as cancelled too, but a run beside it began long before it ended. The newer run of a
+  // workflow that replaces its runs begins as the old one ends: from 9s before to 67s after, in 140 such jobs on GitHub.
+  const replaced = (c: Record<string, string>) =>
+    c.conclusion === 'CANCELLED' && c.workflowName && rollup.some((o) => o.workflowName === c.workflowName && runId(o) > runId(c) && began(runId(o)) > Date.parse(c.completedAt) - 60_000);
   const runs = rollup.filter((c) => c.conclusion !== 'SKIPPED' && !replaced(c)).map((c) => ({ check: checkOf(c), started: c.startedAt ?? '' }));
   runs.sort((a, b) => Number(a.check.pending) - Number(b.check.pending) || (a.started < b.started ? -1 : 1));
   return [...new Map(runs.map(({ check }) => [check.name, check] as const)).values()];

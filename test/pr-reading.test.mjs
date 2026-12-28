@@ -59,11 +59,20 @@ test("only a check's newest run counts, whatever order GitHub lists them in", ()
 });
 
 test('a run cancelled for a newer run of its workflow is over, whatever that one skipped or called its jobs', () => {
-  const second = (o) => ({ detailsUrl: 'https://example.test/runs/2', ...o });
-  assert.equal(read({ checks: [run('CANCELLED'), run('SKIPPED', second())] }), undefined);
-  assert.equal(read({ checks: [run('CANCELLED'), run('SUCCESS', second({ name: 'test (ubuntu)' }))] }), undefined, 'cancelled before its matrix had names');
-  assert.equal(read({ checks: [run('CANCELLED'), run('SUCCESS', { name: 'summary' })] })?.ci, HEAD, 'a later job of the same run replaced nothing');
-  assert.equal(read({ checks: [run('CANCELLED'), run('SUCCESS', second({ workflowName: 'Docs' }))] })?.ci, HEAD, "nor did another workflow's");
+  const cancelled = run('CANCELLED', { completedAt: '2026-12-01T09:30:00Z' });
+  const second = (o) => ({ detailsUrl: 'https://example.test/runs/2', ...at('09:31'), ...o });
+  assert.equal(read({ checks: [cancelled, run('SKIPPED', second())] }), undefined);
+  assert.equal(read({ checks: [cancelled, run('SUCCESS', second({ name: 'test (ubuntu)' }))] }), undefined, 'cancelled before its matrix had names');
+  assert.equal(read({ checks: [cancelled, run('SKIPPED', { ...second(), startedAt: '2026-12-01T09:29:51Z' })] }), undefined, 'the newer run can start a few seconds before the old one ends');
+  assert.equal(read({ checks: [cancelled, run('SUCCESS', { name: 'summary', ...at('09:31') })] })?.ci, HEAD, 'a later job of the same run replaced nothing');
+  assert.equal(read({ checks: [cancelled, run('SUCCESS', second({ workflowName: 'Docs' }))] })?.ci, HEAD, "nor did another workflow's");
+});
+
+test('one that timed out while a newer run of its workflow was under way has failed, though it too shows as cancelled', () => {
+  const timedOut = run('CANCELLED', { completedAt: '2026-12-01T09:30:00Z' });
+  const beside = (time, o) => ({ detailsUrl: 'https://example.test/runs/2', ...at(time), ...o });
+  assert.equal(read({ checks: [timedOut, run('SKIPPED', beside('09:01'))] })?.ci, HEAD);
+  assert.equal(read({ checks: [timedOut, run('SKIPPED', beside('09:01')), run('SUCCESS', beside('09:40', { name: 'summary' }))] })?.ci, HEAD, "when a run began is its first job's start");
 });
 
 test('CI still failing on the head the last visit answered pauses the run', () => {
