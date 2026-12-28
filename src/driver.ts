@@ -323,6 +323,17 @@ async function releaseDenies(st: RunState) {
   delete st.claudeDeny;
 }
 
+const copyRef = (st: RunState) => `refs/superpipe/${st.id}/${Date.now()}`;
+
+/** One an agent or the human left stopped. It has to end before the driver commits: aborting it later would drop every commit made since. */
+async function abortStrayRebase(st: RunState) {
+  if (!(await g.rebasing(st.dir))) return;
+  const copy = copyRef(st);
+  await g.saveCopy(st.dir, copy);
+  await g.git(st.dir, ['rebase', '--abort']);
+  await log(st, `aborted the rebase left in progress. A copy of the worktree as it was is at ${copy}`);
+}
+
 /**
  * Around one launch, or a whole batch of parallel reviewers: a release per reviewer could pull the
  * rules while a sibling is still launching or running. The Mac is kept from idle sleep meanwhile, which drops the
@@ -334,7 +345,10 @@ async function whileAgentsRun<T>(st: RunState, run: () => Promise<T>): Promise<T
   // (not macOS), the spawn fails, and nothing else changes.
   const awake = spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }).on('error', () => undefined);
   try {
-    return await run();
+    const r = await run();
+    // The driver's own rebase stays stopped between its conflict turns.
+    if (!st.watch?.rebasing) await abortStrayRebase(st);
+    return r;
   } finally {
     awake.kill();
     await releaseDenies(st);
@@ -663,12 +677,9 @@ async function recover(st: RunState, cfg: Config, note?: string) {
   const stage = stageOf(cfg, st.current);
   const midStage = st.authorCommit || st.turnOpen || st.authored;
   if (st.watch?.rebasing) await abandonRebase(st);
-  else if (await g.rebasing(st.dir)) {
-    await g.git(st.dir, ['rebase', '--abort']);
-    await log(st, 'aborted the rebase left in progress');
-  }
+  else await abortStrayRebase(st);
   // What the human changed since the stage was cut off can't be told from what its agents left, and some of it is undone.
-  const copy = st.authorCommit || st.turnOpen ? `refs/superpipe/${st.id}/${Date.now()}` : undefined;
+  const copy = st.authorCommit || st.turnOpen ? copyRef(st) : undefined;
   if (copy) await g.saveCopy(st.dir, copy);
   if (st.authorCommit) {
     await g.attach(st.dir, st.branch);

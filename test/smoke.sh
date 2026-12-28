@@ -94,7 +94,8 @@ echo '{ "limits": { "stallSec": 1 }, "template": "smoke" }' > $H/config.json
 #   living spec, and its second writes no tasks.md.
 # FAKE_MODE=ship: on a branch --branch names, ship pushes to a remote that's missing at first, then opens a title-only
 #   PR through a fake gh, and the run waits at approve-merge. Sent back through ship, the run pushes to that PR rather
-#   than opening another. Every other mode has push off, and takes the slug as its branch.
+#   than opening another. Every other mode has push off, and takes the slug as its branch. implement's author and one
+#   of review's reviewers each leave a rebase stopped, which mustn't take later commits with it when it's aborted.
 # FAKE_MODE=steward: a steward stage last, watching the PR through a fake gh. CI fails on ship's head, and the steward
 #   sends the run back to implement. Back at steward, its next visit changes nothing, which pauses the run. Resumed, it
 #   fixes the code. GitHub reports the old head for a moment, then the PR merges. steward-idle's PR first
@@ -471,7 +472,7 @@ case "${FAKE_MODE:-}" in
     # The human tries a rebase of their own, and leaves it stopped on the conflict.
     git -C $WT -c core.hooksPath=/dev/null rebase -q origin/main > /dev/null 2>&1 || true
     pipeline resume $ID 2>&1 | tee -a $T/resume.log || true # the driver dies during a conflict turn
-    expect "the resume aborted the human's rebase" grep -q '"msg":"aborted the rebase left in progress"' $R/log.jsonl
+    expect "the resume aborted the human's rebase" grep -q '"msg":"aborted the rebase left in progress' $R/log.jsonl
     expect "then rebased again, and the driver died during that rebase's conflict turn, leaving it stopped" \
       test -e "$(git -C $WT rev-parse --absolute-git-dir)/rebase-merge" -a "$(jq -r '.watch.rebasing.onto' $R/state.json)" = "$B4"
     pipeline resume $ID 2>&1 | tee -a $T/resume.log
@@ -565,6 +566,10 @@ case "${FAKE_MODE:-}" in
     expect 'the failed push paused the run at ship, saying why' jq -e '.current == "ship" and (.pause.message | startswith("Pushing failed"))' $R/state.json
     expect 'before ship advanced, or gh ran' test -z "$(jq -r '.history[] | select(.stage == "ship" and .event == "advance") | .ts' $R/state.json)" -a ! -e $T/gh-calls
     expect "ship's author was told the PR is title-only" visit_has 'ship-author-0 #1' 'PR body: none'
+    expect "the rebases implement's author and a reviewer left stopped were each aborted before their stage went on" \
+      test "$(jq -r 'select(.msg | startswith("aborted the rebase left in progress")) | .stage' $R/log.jsonl | paste -sd ' ' -)" = 'implement review'
+    COPY=$(jq -r '.msg | select(startswith("aborted the rebase")) | sub(".* is at "; "")' $R/log.jsonl | head -n 1)
+    expect "with a copy of what the author wrote while its rebase was stopped" git -C $WT cat-file -e "${COPY:-none}:src/while-stopped.txt"
     git init -q --bare $T/origin.git
     pipeline resume $ID 2>&1 | tee -a $T/resume.log
     expect "ship's author was told why it ran again" section_has 'ship-author-0 #2' 'Address this first' "couldn't push the branch"

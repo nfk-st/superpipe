@@ -107,6 +107,12 @@ if (c1 === 'agents' && c2 === 'create') {
   const w = (f, s) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s); };
   // More file names than a command line can hold, as a Python .venv has: 2.4 MB, over the limit on macOS and Linux.
   const venv = () => { const d = path.join(dir, 'venv', ...['a', 'b', 'c'].map((c) => c.repeat(195))); fs.mkdirSync(d, { recursive: true }); for (let i = 0; i < 4000; i++) fs.writeFileSync(path.join(d, `${i}.py`), ''); };
+  // Against its contract: commits, then rebases that commit, and stops with a clean tree, as `rebase -i` does at an edit.
+  const strayRebase = () => {
+    const git = (...x) => execFileSync('git', ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'core.hooksPath=/dev/null', ...x], { stdio: 'ignore' });
+    git('add', '-A'); git('commit', '-q', '--allow-empty', '-m', `${key} rebased`);
+    try { git('rebase', '--exec', 'false', 'HEAD~1'); } catch { /* the stop */ }
+  };
   // FAKE_MODE=ship: one well-formed commit subject and one the driver must reject, on every visit.
   const subject = process.env.FAKE_MODE === 'ship' ? { 'spec-author-0': 'docs: spec add.sh', 'tests-author-0': 'Added tests' }[key] : undefined;
   const verdict = (verdict, extra = {}) => w(vrel, JSON.stringify({ verdict, summary: `${key} visit ${k}`, reason: extra.reason ?? 'ok', ...(subject ? { subject } : {}), ...extra }));
@@ -170,10 +176,12 @@ if (c1 === 'agents' && c2 === 'create') {
       w('src/add.sh', 'echo $(($1 + $2))\n');
       if (ctx.includes('The human sent the run here: mark add.sh as steered')) fs.appendFileSync(path.join(dir, 'src/add.sh'), '# steered\n');
       if (OS && !(M === 'openspec-bad' && k === 2)) w(doc + 'tasks.md', '## 1. Implementation\n\n- [x] 1.1 add.sh prints the sum\n');
+      if (M === 'ship' && k === 2) { strayRebase(); w('src/while-stopped.txt', 'written with the rebase stopped\n'); }
       verdict('advance');
     },
     'review-reviewer-1': () => k === 1 ? verdict('revert', { target: 'tests', reason: 'Zero case untested; add a test first.' }) : verdict('advance'),
     'review-reviewer-2': () => {
+      if (M === 'ship' && k === 2) { strayRebase(); return verdict('advance'); }
       w('src/reviewer-scratch.txt', 'a reviewer edit the driver must reset\n');
       M === 'route' && k === 1 ? verdict('revert', { target: 'implement', reason: 'No test can reach the zero case; fix add.sh directly.' }) : verdict('advance');
     },
