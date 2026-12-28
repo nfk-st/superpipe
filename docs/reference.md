@@ -314,6 +314,7 @@ A pause, a crash or a `--goto` in the middle of that rebase abandons it, resolut
 The run pauses when:
 
 - **Someone else pushes to the branch.** Bring their commits into the worktree, then resume.
+- **Someone takes commits back from the branch,** by resetting it on origin. The pause gives a command to put them back on the PR, and one to drop them from the run too.
 - **A rebase conflicts in a file git can't mark,** a binary file or one deleted on one side. Rebase it by hand and resume, and the driver pushes the result once it passes the green gate.
 - **You edit the worktree while it watches.** Finish, then resume: your changes become their own commit, pushed to the PR. If you stop the driver first, `resume` does the same without the pause. The exception is a driver stopped while its green gate ran: `resume` then asks you to commit or remove what's uncommitted, as the gate's commands could have left it. An edit you make while the gate runs is undone with whatever those commands leave, and the log names a copy. Switching the worktree to another branch pauses it too, until you switch back.
 - **`gh` fails five times running,** or the PR stays open for `watchDays` days. Resuming watches as long again.

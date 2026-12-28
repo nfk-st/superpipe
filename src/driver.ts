@@ -857,6 +857,9 @@ export const gh = (dir: string, args: string[], sec = 120): Promise<{ code: numb
     (e) => ({ code: 1, output: e.code === 'ENOENT' ? "gh isn't on your PATH" : e.killed ? `no answer in ${sec}s` : e.stderr || e.message }),
   );
 
+/** The commit the run's branch is at on origin, or nothing if it isn't there. */
+const originHead = async (st: RunState) => (await g.git(st.dir, ['ls-remote', 'origin', `refs/heads/${st.branch}`])).split('\t')[0];
+
 /**
  * Pushes `head` by its sha, as the human can move the branch meanwhile, and over HTTP git reads a branch again after its
  * pre-push hook. After a rebase, it may replace the PR's head, but only the head the driver rebased from: any other is
@@ -864,7 +867,7 @@ export const gh = (dir: string, args: string[], sec = 120): Promise<{ code: numb
  */
 async function push(st: RunState, head: string) {
   const from = st.watch?.rebasedFrom;
-  const there = from && (await g.git(st.dir, ['ls-remote', 'origin', `refs/heads/${st.branch}`])).split('\t')[0];
+  const there = from && (await originHead(st));
   // `rebasedFrom` stays until the PR shows the rebase. Once origin has it, a push only adds to it, and needs no lease.
   const lease = there && !(await g.isAncestor(st.dir, there, head)) ? [`--force-with-lease=${st.branch}:${from}`] : [];
   await g.git(st.dir, ['push', ...lease, 'origin', `${head}:refs/heads/${st.branch}`]);
@@ -1113,8 +1116,14 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
       await log(st, `pushed ${head.slice(0, 8)} to the PR`);
     }
     if (pr.headRefOid !== head) {
-      // GitHub can lag a push by a few seconds, a forced one too.
-      if (pr.headRefOid === watch.rebasedFrom || (await g.isAncestor(st.dir, pr.headRefOid, head))) return;
+      if (pr.headRefOid === watch.rebasedFrom || (await g.isAncestor(st.dir, pr.headRefOid, head))) {
+        // GitHub can lag a push by a few seconds, a forced one too. Its branch itself doesn't.
+        const there = await originHead(st).then((sha) => ({ sha }), (e: Error) => ({ error: e.message }));
+        if ('error' in there) return readFailed(`Asking origin for ${st.branch}`, there.error);
+        if (there.sha !== pr.headRefOid) return;
+        const at = there.sha.slice(0, 8);
+        return { kind: 'pause', message: `Someone took commits back from ${st.branch} on origin, which is at ${at} again. The run is at ${head.slice(0, 8)}. To put them back, run \`git -C ${st.dir} push --force-with-lease=${st.branch}:${at} origin ${st.branch}\`. To drop them from the run too, run \`git -C ${st.dir} reset --hard ${at}\`. Then resume.` };
+      }
       return { kind: 'pause', message: `The PR's head is ${pr.headRefOid.slice(0, 8)}, which this run doesn't have: someone else pushed to ${st.branch}. Bring it into the worktree, then resume.` };
     }
     delete watch.rebasedFrom;

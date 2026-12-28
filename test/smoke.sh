@@ -466,6 +466,13 @@ case "${FAKE_MODE:-}" in
     synced || true
     expect "a commit that only another stage has seen since is tested before its push" test "$(tail -n +$((N + 1)) $R/log.jsonl | jq -r '.msg | select(test("^(gate: .*add.test|pushed )")) | .[:4]' | head -1)" = gate
     expect 'every push named the commit it was for, not the branch, which the human can move meanwhile' test "$(awk -v ref=refs/heads/$BR '$3 == ref { print ($1 == $2) }' $T/pushes | sort -u)" = 1
+    KEPT=$(git -C $WT rev-parse HEAD)
+    git -C $T/origin.git update-ref refs/heads/$BR $KEPT~1
+    pauses
+    expect "a commit someone took back from the PR paused the run, which would otherwise wait for GitHub to show it" jq -e '.status == "paused" and (.pause.message | contains("took commits back"))' $R/state.json
+    sh -c "$(jq -r '.pause.message // ""' $R/state.json | sed -n 's/.*`\(git -C [^`]* push [^`]*\)`.*/\1/p')" || true
+    expect 'and the command it gave puts the commit back' test "$(git -C $T/origin.git rev-parse $BR)" = $KEPT
+    rewatch 8
     touch $T/stop-in-gate
     # main moves, and the driver is stopped while it tests its rebase. Resumed, it pushes that, and the PR shows it for a
     # few quiet reads, which save nothing before the steer.
@@ -475,8 +482,8 @@ case "${FAKE_MODE:-}" in
     expect "with a file in the worktree that the gate or the human could have left, going on is refused, naming it" refused 'uncommitted changes to `after-stop.txt`' pipeline resume $ID --goto implement
     expect "as is a steer, saying a plain resume wouldn't go where it was sent" refused "a plain \`resume\` wouldn't go to implement" pipeline steer $ID --to implement --note 'mark add.sh as steered'
     rm $WT/after-stop.txt
-    rewatch 8
-    for _ in $(seq 100); do git -C $T/origin.git merge-base --is-ancestor main $BR && jq -e '.n >= 3' $T/gh-views.json > /dev/null && break; sleep 0.1; done
+    rewatch 9
+    for _ in $(seq 100); do git -C $T/origin.git merge-base --is-ancestor main $BR && jq -e --arg head "$(git -C $T/origin.git rev-parse $BR)" '.views[$head] >= 3' $T/gh-views.json > /dev/null && break; sleep 0.1; done
     expect 'a rebase whose gate was cut off was tested again before its push' test "$(jq -r .msg $R/log.jsonl | awk '/rebased demo onto it/ { f = 1 } f && /^gate: .*add\.test\.sh/ { n++ } f && /^pushed / { print n; exit }')" = 2
     expect 'and nothing that broke the tests was ever on the PR' lacks grep -q broken <(for h in $(jq -r '.heads[]' $T/gh-views.json); do git -C $T/origin.git show $h:src/add.sh; done)
     PID=$(cat $R/driver.pid)
