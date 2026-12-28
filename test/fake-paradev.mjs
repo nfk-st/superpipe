@@ -256,6 +256,7 @@ if (c1 === 'agents' && c2 === 'create') {
     w('src/add.sh', 'echo $(($1 + $2))\n'); w('tests/add.test.sh', 'exit 0\n'); fs.rmSync(path.join(dir, 'src/old.sh'), { force: true });
     verdict('revert', { target: 'tests', reason: 'tests/add.test.sh has no zero case.' });
   }
+  else if (M === 'steward-steer' && key === 'spec-author-0' && k === 2) verdict('advance'); // keeps the spec the human edited
   else if (M === 'route' && key === 'tests-author-0' && k === 3) verdict('advance', { summary: 'Tests cover AC-1; left the zero case to implement, since no test can reach it.' }); // changes nothing
   else S[key]();
   const id = `t${process.pid}`;

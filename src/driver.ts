@@ -592,7 +592,8 @@ async function runStage(st: RunState, cfg: Config, stage: StageConfig): Promise<
   // At a review-only stage too: don't spend reviewer time on a tree that's already red.
   const judged = await g.head(st.dir);
   const gate = await runGate(st, cfg, stage);
-  if (gate.ok && st.watch) st.watch.gated = judged;
+  // Another stage's gate can pass without a green suite, or without running it.
+  if (gate.ok && stage.watch) st.watch!.gated = judged;
   if (!gate.ok) {
     if (stage.author) return { kind: 'retry', reason: gate.reason };
     const back = cfg.stages.slice(0, idx(cfg, stage.id)).findLast((s) => s.author && s.gate === 'green');
@@ -774,7 +775,10 @@ export async function resume(st: RunState, cfg: Config, o: { approve?: boolean; 
   }
   // A driver that died mid-launch left its deny rules behind.
   await releaseDenies(st);
-  await recover(st, cfg, o.note);
+  await recover(st, cfg, o.note).catch((e: Error) => {
+    // steer has stopped the driver by now, and the refusal says to resume.
+    throw o.goto ? new Error(`${e.message}\nThen run this same command again: a plain \`resume\` wouldn't go to ${o.goto}.`) : e;
+  });
   st.status = 'running';
   // The cap catches a loop while nobody is watching, so a human picking the run up starts a fresh count.
   st.transitions = 0;
@@ -853,21 +857,26 @@ export const gh = (dir: string, args: string[], sec = 120): Promise<{ code: numb
     (e) => ({ code: 1, output: e.code === 'ENOENT' ? "gh isn't on your PATH" : e.killed ? `no answer in ${sec}s` : e.stderr || e.message }),
   );
 
-/** After a rebase, the push may replace the PR's head, but only the head the driver rebased from: any other is someone else's push. */
-async function push(st: RunState) {
-  // Read first, as the human can commit while it pushes. That commit then counts as not pushed.
-  const head = await g.head(st.dir);
+/**
+ * Pushes `head` by its sha, as the human can move the branch meanwhile, and over HTTP git reads a branch again after its
+ * pre-push hook. After a rebase, it may replace the PR's head, but only the head the driver rebased from: any other is
+ * someone else's push.
+ */
+async function push(st: RunState, head: string) {
   const from = st.watch?.rebasedFrom;
   const there = from && (await g.git(st.dir, ['ls-remote', 'origin', `refs/heads/${st.branch}`])).split('\t')[0];
   // `rebasedFrom` stays until the PR shows the rebase. Once origin has it, a push only adds to it, and needs no lease.
   const lease = there && !(await g.isAncestor(st.dir, there, head)) ? [`--force-with-lease=${st.branch}:${from}`] : [];
-  await g.git(st.dir, ['push', ...lease, '-u', 'origin', st.branch]);
+  await g.git(st.dir, ['push', ...lease, 'origin', `${head}:refs/heads/${st.branch}`]);
+  // What -u would set for a branch pushed by name, so `git pull` works in the worktree.
+  await g.git(st.dir, ['config', `branch.${st.branch}.remote`, 'origin']);
+  await g.git(st.dir, ['config', `branch.${st.branch}.merge`, `refs/heads/${st.branch}`]);
   st.pushed = head;
 }
 
 /** Pushes, and opens the PR unless one is already open. A failed push throws; a failed `gh` only reports, since the branch is up. */
 async function ship(st: RunState, cfg: Config): Promise<string> {
-  await push(st);
+  await push(st, await g.head(st.dir));
   // A run that comes back through this stage has already opened its PR, and the push updated it.
   const open = await gh(st.dir, ['pr', 'list', '--head', st.branch, '--state', 'open', '--json', 'url', '--jq', '.[0].url // empty']);
   const openUrl = open.code === 0 && open.output.trim();
@@ -1096,7 +1105,7 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
         return gate.ok ? undefined : { kind: 'event', feedback: [`The green gate fails on commits the PR doesn't have yet, so the driver hasn't pushed them. Some may be the human's own. To see them: \`git log -p ${pr.headRefOid.slice(0, 8)}..HEAD\`. Make the gate pass:\n\n${gate.reason}`] };
       }
       try {
-        await push(st);
+        await push(st, head);
       } catch (e) {
         return { kind: 'pause', message: `Pushing failed: ${(e as Error).message}. Fix it and resume.` };
       }

@@ -193,7 +193,8 @@ echo "\$2" > \$1 && git add \$1 && git -c core.hooksPath=/dev/null commit -qm "\
 SH
   by_hand() { sh $T/by-hand.sh "$@"; }
   change repos/widget.json --arg meddle "if [ -e $T/meddle-in-gate ]; then rm $T/meddle-in-gate; echo mine > mid-gate.txt; sh $T/by-hand.sh src/add.sh 'echo broken' 'chore: break it mid-gate'; fi" '.commands.checks += [$meddle]'
-  printf '#!/bin/sh\nif [ -e %s/commit-in-push ]; then rm %s/commit-in-push; sh %s/by-hand.sh tests/pushing.test.sh true "test: one mid-push"; fi\n' "$T" "$T" "$T" > .git/hooks/pre-push && chmod +x .git/hooks/pre-push
+  # Git gives the hook what each push names, then the commit that stands for.
+  printf '#!/bin/sh\ncat >> %s/pushes\nif [ -e %s/commit-in-push ]; then rm %s/commit-in-push; sh %s/by-hand.sh tests/pushing.test.sh true "test: one mid-push"; fi\n' "$T" "$T" "$T" "$T" > .git/hooks/pre-push && chmod +x .git/hooks/pre-push
   # Left by a branch long gone from origin, it stops git recording origin's copy of any branch called demo.
   git update-ref refs/remotes/origin/demo/old "$(git commit-tree -m old "$(git hash-object -t tree -w /dev/null)")"
 fi
@@ -424,7 +425,7 @@ expect 'resume warned that the driver has moved since the run started' grep -q '
 
 case "${FAKE_MODE:-}" in
   steward-steer)
-    rewatch() { pipeline resume $ID > $T/watch.log 2>&1 & DRIVER=$!; watched $1; }
+    rewatch() { local n=$1; shift; pipeline resume $ID "$@" > $T/watch.log 2>&1 & DRIVER=$!; watched $n; }
     stop() { kill -INT $(cat $R/driver.pid 2>/dev/null) 2>/dev/null || true; wait $DRIVER || true; }
     pauses() { for _ in $(seq 100); do paused_at steward && break; sleep 0.1; done; stop; } # stopped only if it never pauses
     synced() { for _ in $(seq 100); do [ "$(git -C $T/origin.git rev-parse $BR)" = "$(git -C $WT rev-parse HEAD)" ] && return; sleep 0.1; done; return 1; }
@@ -454,6 +455,14 @@ case "${FAKE_MODE:-}" in
     copied() { for c in $(jq -r .msg $R/log.jsonl | sed -n 's/.*A copy is at \(refs[^ ]*\)$/\1/p'); do git -C $WT cat-file -e $c:$1 2>/dev/null && return; done; return 1; }
     expect "a file the human made then, which went with what the gate's commands left, is in the copy the log names" copied mid-gate.txt
     synced || true
+    stop
+    by_hand notes.md 'another note' 'docs: another note by hand'
+    pipeline resume $ID --goto spec > $T/resume-spec.log 2>&1 # which has no gate, and stops at its approval
+    N=$(wc -l < $R/log.jsonl)
+    rewatch 7 --approve --goto steward
+    synced || true
+    expect "a commit that only another stage has seen since is tested before its push" test "$(tail -n +$((N + 1)) $R/log.jsonl | jq -r '.msg | select(test("^(gate: .*add.test|pushed )")) | .[:4]' | head -1)" = gate
+    expect 'every push named the commit it was for, not the branch, which the human can move meanwhile' test "$(awk -v ref=refs/heads/$BR '$3 == ref { print ($1 == $2) }' $T/pushes | sort -u)" = 1
     touch $T/stop-in-gate
     # main moves, and the driver is stopped while it tests its rebase. Resumed, it pushes that, and the PR shows it for a
     # few quiet reads, which save nothing before the steer.
@@ -461,8 +470,9 @@ case "${FAKE_MODE:-}" in
     for _ in $(seq 100); do [ -e $R/driver.pid ] || break; sleep 0.1; done; stop
     echo mine > $WT/after-stop.txt
     expect "with a file in the worktree that the gate or the human could have left, going on is refused, naming it" refused 'uncommitted changes to `after-stop.txt`' pipeline resume $ID --goto implement
+    expect "as is a steer, saying a plain resume wouldn't go where it was sent" refused "a plain \`resume\` wouldn't go to implement" pipeline steer $ID --to implement --note 'mark add.sh as steered'
     rm $WT/after-stop.txt
-    rewatch 7
+    rewatch 8
     for _ in $(seq 100); do git -C $T/origin.git merge-base --is-ancestor main $BR && jq -e '.n >= 3' $T/gh-views.json > /dev/null && break; sleep 0.1; done
     expect 'a rebase whose gate was cut off was tested again before its push' test "$(jq -r .msg $R/log.jsonl | awk '/rebased demo onto it/ { f = 1 } f && /^gate: .*add\.test\.sh/ { n++ } f && /^pushed / { print n; exit }')" = 2
     expect 'and nothing that broke the tests was ever on the PR' lacks grep -q broken <(for h in $(jq -r '.heads[]' $T/gh-views.json); do git -C $T/origin.git show $h:src/add.sh; done)
@@ -787,7 +797,7 @@ case "${FAKE_MODE:-}" in
   steward) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 3" ;; # the loop-back and steward's second visit changed nothing
   steward-comments) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 1|fix: steward-author-0 visit 3|fix: steward-author-0 visit 5" ;; # steward's second visit only replied, and its fourth blocked
   steward-unmarked) SUBJECTS="docs: main starts a changelog|refactor: main changes old.sh|test: main adds a test|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;; # ship's second visit changed nothing
-  steward-steer) SUBJECTS="chore: main moves|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|chore: break it by hand|$HUMAN|fix: steward-author-0 visit 1|test: one mid-push|$HUMAN|docs: a note by hand|chore: break it mid-gate|fix: steward-author-0 visit 2|feat: implement-author-0 visit 4" ;; # ship's second visit changed nothing
+  steward-steer) SUBJECTS="chore: main moves|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|chore: break it by hand|$HUMAN|fix: steward-author-0 visit 1|test: one mid-push|$HUMAN|docs: a note by hand|chore: break it mid-gate|fix: steward-author-0 visit 2|docs: another note by hand|feat: implement-author-0 visit 4" ;; # ship's second visit changed nothing
   steward-rebase) SUBJECTS="docs: main moves on|feat: main changes what add.sh must do|docs: main starts a changelog|docs: main rewrites its changelog|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 1" ;; # main's commits first, under the run's
   *) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;;
 esac
