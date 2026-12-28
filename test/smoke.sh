@@ -99,7 +99,8 @@ echo '{ "limits": { "stallSec": 1 }, "template": "smoke" }' > $H/config.json
 # FAKE_MODE=steward: a steward stage last, watching the PR through a fake gh. CI fails on ship's head, and the steward
 #   sends the run back to implement. Back at steward, its next visit changes nothing, which pauses the run. Resumed, it
 #   fixes the code. GitHub reports the old head for a moment, then the PR merges. steward-idle's PR first
-#   has someone else's push on it, then passes CI and never merges, until the watch runs out, twice. steward-comments'
+#   has someone else's push on it, then passes CI and never merges, until the watch runs out, twice. Its checkout tracks
+#   only main, as `git clone --depth 1` or `--single-branch` leaves it. steward-comments'
 #   PR gets comments while CI runs, then a reply in a thread, then CI fails alongside a new comment; the steward answers
 #   each as a visit. The PR merges during the last, whose commit misses it. test/pr-reading.test.mjs has the rules for what counts.
 #   steward-rebase's main moves under the PR four times: cleanly; in a way the
@@ -231,6 +232,7 @@ if [ "${FAKE_MODE:-}" = ship ]; then
   expect 'a template that opens a PR is refused where gh is logged out' start_refused "\`gh repo view\` failed in $REPO: You are not logged into any GitHub hosts." FAKE_GH_LOGGED_OUT=1
 else # ship's origin doesn't exist until its first push has failed
   git init -q --bare -b main $T/origin.git && git push -q origin main
+  if [ "${FAKE_MODE:-}" = steward-idle ]; then git config remote.origin.fetch +refs/heads/main:refs/remotes/origin/main; fi
   git commit -q --allow-empty -m unpushed
   expect 'a base branch with unpushed commits is refused' start_refused "main has 1 commit(s) that aren't on origin/main" FAKE_CODEX_MODELS=$T/no-catalog.json
   expect "after only a warning, where Codex couldn't list its models" grep -qF "\`codex debug models\` failed, so the lineup's codex models and efforts aren't checked: " $T/refused.log
@@ -527,6 +529,7 @@ case "${FAKE_MODE:-}" in
     expect "someone else's push to the PR paused the run at steward, saying so" jq -e '.pause.message | contains("someone else pushed")' $R/state.json
     pipeline resume $ID 2>&1 | tee -a $T/resume.log
     expect "a warning from gh on every read did no harm, a failed read of the PR's comments was retried, and a PR that passes CI and never merges paused the run once the watch ran out" jq -e '.current == "steward" and .status == "paused" and (.pause.message | startswith("Watched the PR for 0.00002 day(s)"))' $R/state.json
+    expect "in a clone that tracks only main, the watch knew the branch was already pushed, and went on to the PR's comments" test "$(grep -c '"msg":"pushed ' $R/log.jsonl)" = 0 -a "$(grep -c 'issues/1/comments' $T/gh-calls)" -gt 1
     expect 'with no steward visit for CI that passed' test ! -e $FAKE_ROOT/count-steward-author-0
     READS=$(jq .reads $T/gh-views.json)
     pipeline resume $ID 2>&1 | tee -a $T/resume.log

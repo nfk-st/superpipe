@@ -834,8 +834,11 @@ export const gh = (dir: string, args: string[], sec = 120): Promise<{ code: numb
   );
 
 /** After a rebase, the push may replace the PR's head, but only the head the driver rebased from: any other is someone else's push. */
-const push = (st: RunState) =>
-  g.git(st.dir, ['push', ...(st.watch?.rebasedFrom ? [`--force-with-lease=${st.branch}:${st.watch.rebasedFrom}`] : []), '-u', 'origin', st.branch]);
+async function push(st: RunState) {
+  await g.git(st.dir, ['push', ...(st.watch?.rebasedFrom ? [`--force-with-lease=${st.branch}:${st.watch.rebasedFrom}`] : []), '-u', 'origin', st.branch]);
+  // The watch reads it to see what's pushed. In a shallow or single-branch clone, git records only the base's.
+  await g.git(st.dir, ['update-ref', `refs/remotes/origin/${st.branch}`, `refs/heads/${st.branch}`]);
+}
 
 /** Pushes, and opens the PR unless one is already open. A failed push throws; a failed `gh` only reports, since the branch is up. */
 async function ship(st: RunState, cfg: Config): Promise<string> {
