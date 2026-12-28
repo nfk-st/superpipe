@@ -611,6 +611,9 @@ async function runStage(st: RunState, cfg: Config, stage: StageConfig): Promise<
 
 async function pause(st: RunState, p: Pause) {
   if (st.watch?.rebasing) await abandonRebase(st);
+  if (st.turnOpen || st.authorCommit) {
+    p = { ...p, message: `${p.message}\n\nThe stage was cut off partway, so resuming may undo edits you make here. It keeps a copy of any it undoes, and logs where.` };
+  }
   st.status = 'paused';
   st.pause = { ...p, head: await g.head(st.dir) };
   record(st, st.current, p.kind === 'approval' ? 'pause' : 'escalate', p.message);
@@ -664,6 +667,9 @@ async function recover(st: RunState, cfg: Config, note?: string) {
     await g.git(st.dir, ['rebase', '--abort']);
     await log(st, 'aborted the rebase left in progress');
   }
+  // What the human changed since the stage was cut off can't be told from what its agents left, and some of it is undone.
+  const copy = st.authorCommit || st.turnOpen ? `refs/superpipe/${st.id}/${Date.now()}` : undefined;
+  if (copy) await g.saveCopy(st.dir, copy);
   if (st.authorCommit) {
     await g.attach(st.dir, st.branch);
     await g.resetHard(st.dir, st.authorCommit);
@@ -676,6 +682,11 @@ async function recover(st: RunState, cfg: Config, note?: string) {
   } else if (st.pause && st.setupDone) {
     // Not before setup has succeeded: what setup itself left untracked must still pause the run.
     await keepHumanEdits(st, st.pause);
+  }
+  if (copy) {
+    const undone = await g.changedFiles(st.dir, copy);
+    if (undone.length) await log(st, `undid changes to ${g.firstTen(undone)}. A copy is at ${copy}`);
+    else await g.git(st.dir, ['update-ref', '-d', copy]);
   }
   if (!midStage) return;
   const head = await g.head(st.dir);

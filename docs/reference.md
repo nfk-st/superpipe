@@ -272,6 +272,9 @@ Archiving isn't enough: asked for a workspace on that branch, Paradev restores t
 
 **Edit the worktree while the run is paused, if you like.** Your changes become their own commit when you resume, and the stage carries on after them.
 
+- **The exception is a stage cut off partway,** by a driver error or a stopped driver. `resume` can't tell your changes from the agent's there, so it undoes what the stage may not keep, yours included.
+- It keeps a copy of anything it undoes, and logs where, as `refs/superpipe/<run-id>/<time>`. `git restore --source=<that ref> -- <file>` brings a file back, and `git update-ref -d <that ref>` deletes the copy.
+
 `resume` refuses while another superpipe process is still driving the run. The driver's pid is in `driver.pid` in the run's folder until it exits. A pid left by a reboot or a `kill -9` is ignored, even if another program has it by now. If another run's driver has it, the error tells you to delete the file.
 
 The run pauses, with a desktop notification, when:

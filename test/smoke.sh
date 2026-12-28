@@ -573,9 +573,15 @@ case "${FAKE_MODE:-}" in
     expect 'and was told why the stage stopped' section_has 'tests-author-0 #2' 'Address this first' 'not retried'
     expect 'a failing driver commit paused the run at implement instead of crashing' paused_at implement
     expect 'saying it was a driver error' jq -e '.pause.message | startswith("Driver error")' $R/state.json
-    rm "$(git -C $WT rev-parse --absolute-git-dir)/index.lock" # the human clears the lock, then sends the run back
+    expect 'and that resuming may undo edits made here' jq -e '.pause.message | contains("resuming may undo edits you make here")' $R/state.json
+    # The human clears the lock, adds a test outside implement's paths, then sends the run back.
+    rm "$(git -C $WT rev-parse --absolute-git-dir)/index.lock"
+    echo 'echo human' > $WT/tests/human.test.sh
     pipeline resume $ID --goto tests --note 'add a zero case' 2>&1 | tee -a $T/resume.log
     expect 'the resume first settled the turn the failed commit left open' grep -q 'settled the author turn the last driver left open' $R/log.jsonl
+    COPY=$(git -C $WT for-each-ref --format='%(refname)' refs/superpipe/$ID | tail -n 1) # the first is from the reviewer the driver died under
+    expect "keeping a copy of the human's test, which that undid" test "$(git -C $WT show "$COPY:tests/human.test.sh")" = 'echo human'
+    expect 'and logging where, with the file' grep -qF "undid changes to tests/human.test.sh. A copy is at $COPY" $R/log.jsonl
     expect "so tests' author found implement's code in place" grep -qF -- "$DRAFT" $FAKE_ROOT/found-tests-author-0-4.add.sh
     expect 'and no stage undid it' lacks grep -q "undid edits outside tests's paths: src/add.sh" $R/log.jsonl
     # A second run, whose failed setup is fixed along with a template that now starts with another stage.

@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { copyFile, rm } from 'node:fs/promises';
 import { join, resolve as resolvePath } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -48,6 +48,21 @@ export async function commitAll(dir: string, message: string): Promise<boolean> 
   // wedge the pipeline with no agent around to fix it. --no-verify alone still runs prepare-commit-msg.
   await git(dir, ['-c', 'core.hooksPath=/dev/null', 'commit', '-m', message]);
   return true;
+}
+
+/** Commits everything in the worktree to `ref`, on top of HEAD. Through an index of its own, so the worktree, its index and its branch stay as they are. */
+export async function saveCopy(dir: string, ref: string) {
+  const index = resolvePath(dir, (await git(dir, ['rev-parse', '--git-path', 'index'])).trim());
+  const env = { GIT_INDEX_FILE: `${index}.superpipe` };
+  await copyFile(index, env.GIT_INDEX_FILE);
+  try {
+    await git(dir, ['add', '-A'], env);
+    const tree = (await git(dir, ['write-tree'], env)).trim();
+    const commit = (await git(dir, ['commit-tree', tree, '-p', 'HEAD', '-m', 'superpipe: the worktree before a resume'])).trim();
+    await git(dir, ['update-ref', ref, commit]);
+  } finally {
+    await rm(env.GIT_INDEX_FILE, { force: true });
+  }
 }
 
 /** Makes `paths` match `source` in the index and worktree, deleting those it lacks. Literal: `[id].vue` isn't a glob. */
