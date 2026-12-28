@@ -34,9 +34,9 @@ test('but not while another check still runs', () => {
   assert.equal(read({ checks: [run('FAILURE'), status('PENDING')] }), undefined);
 });
 
-test('a check that timed out or never started has failed, and one that was cancelled or skipped has not', () => {
-  for (const c of ['TIMED_OUT', 'STARTUP_FAILURE']) assert.equal(read({ checks: [run(c)] })?.ci, HEAD, c);
-  for (const c of ['CANCELLED', 'SKIPPED', 'NEUTRAL']) assert.equal(read({ checks: [run(c)] }), undefined, c);
+test('a check that timed out, was cancelled or never started has failed, and one that was skipped has not', () => {
+  for (const c of ['TIMED_OUT', 'CANCELLED', 'STARTUP_FAILURE']) assert.equal(read({ checks: [run(c)] })?.ci, HEAD, c);
+  for (const c of ['SKIPPED', 'NEUTRAL']) assert.equal(read({ checks: [run(c)] }), undefined, c);
 });
 
 test("only a check's newest run counts, whatever order GitHub lists them in", () => {
@@ -45,7 +45,9 @@ test("only a check's newest run counts, whatever order GitHub lists them in", ()
     assert.equal(read({ checks: order([run('FAILURE', old), run('SUCCESS', newer)]) }), undefined);
     assert.equal(read({ checks: order([run('SUCCESS', old), run('FAILURE', newer)]) })?.ci, HEAD);
     assert.equal(read({ checks: order([run('FAILURE', newer), run(undefined, old)]) }), undefined, 'a run still going is the newest');
-    for (const c of ['SKIPPED', 'CANCELLED']) assert.equal(read({ checks: order([run('FAILURE', old), run(c, newer)]) })?.ci, HEAD, `${c} judged nothing`);
+    assert.equal(read({ checks: order([run('SUCCESS', old), run('CANCELLED', newer)]) })?.ci, HEAD, 'an old pass says nothing about a run cut off since');
+    assert.equal(read({ checks: order([run('CANCELLED', old), run('SUCCESS', newer)]) }), undefined, 'one cancelled for a newer run is over');
+    assert.equal(read({ checks: order([run('FAILURE', old), run('SKIPPED', newer)]) })?.ci, HEAD, 'a skipped run judged nothing');
   }
 });
 

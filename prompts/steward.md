@@ -4,10 +4,10 @@ The PR is open, and something happened on it. context.md's "Address this first" 
 
 ## When CI failed, or the gate fails
 
-1. **Find out why each check failed.** For a GitHub Actions job, `gh run view --job <job id> --log-failed`, with the id from its link's `/job/<id>`. For any other CI, follow its link.
+1. **Find out why each check failed.** For a GitHub Actions job, `gh run view --job <job id> --log-failed`, with the id from its link's `/job/<id>`. For any other CI, follow its link. GitHub reports a job that ran over its time limit as cancelled, and says so in the job's annotations: `gh run view <run id>`.
 2. **Fix the cause in the code,** within your paths. The driver runs the green gate, commits your work and pushes it to the PR.
 3. **If a test or the spec is what's wrong,** don't edit it. Return a `revert` verdict targeting the stage that owns it.
-4. **If the code isn't the cause,** don't change anything. That covers a flaky runner, an outage, a missing secret, or a check that needs a person. Return `blocked`, and say what you found. Re-running CI is the human's call.
+4. **If the code isn't the cause,** don't change anything. That covers a flaky runner, an outage, a missing secret, a job someone cancelled, or a check that needs a person. Return `blocked`, and say what you found. Re-running CI is the human's call.
 
 ## When someone commented
 

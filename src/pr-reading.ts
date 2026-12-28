@@ -16,19 +16,22 @@ export interface Reading {
 
 type Check = { name: string; link?: string; pending: boolean; failed: boolean };
 
-/** gh's statusCheckRollup mixes check runs and commit statuses, each with its own words for the outcome. */
+/**
+ * gh's statusCheckRollup mixes check runs and commit statuses, each with its own words for the outcome. GitHub reports
+ * an Actions job that ran over its `timeout-minutes` as cancelled, so that's a failure too.
+ */
 function checkOf(c: Record<string, string>): Check {
   if (c.__typename === 'StatusContext') return { name: c.context, link: c.targetUrl, pending: ['PENDING', 'EXPECTED'].includes(c.state), failed: ['FAILURE', 'ERROR'].includes(c.state) };
-  return { name: c.workflowName ? `${c.workflowName} / ${c.name}` : c.name, link: c.detailsUrl, pending: c.status !== 'COMPLETED', failed: ['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE'].includes(c.conclusion) };
+  return { name: c.workflowName ? `${c.workflowName} / ${c.name}` : c.name, link: c.detailsUrl, pending: c.status !== 'COMPLETED', failed: ['FAILURE', 'TIMED_OUT', 'CANCELLED', 'STARTUP_FAILURE'].includes(c.conclusion) };
 }
 
 /**
  * The newest run of each check. GitHub also lists the runs it replaced, as when editing a PR's title starts a workflow
- * again, and an old failure there is over. A run still going is the newest, and one cancelled or skipped judged nothing.
+ * again, and an old failure there is over. A run still going is the newest, and one skipped judged nothing.
  * shortcut: two triggers of one workflow share a name, so one's pass can hide the other's failure. gh's JSON doesn't name the trigger; ask GraphQL for it if that bites.
  */
 function newestChecks(rollup: Record<string, string>[]): Check[] {
-  const runs = rollup.filter((c) => !['CANCELLED', 'SKIPPED'].includes(c.conclusion)).map((c) => ({ check: checkOf(c), started: c.startedAt ?? '' }));
+  const runs = rollup.filter((c) => c.conclusion !== 'SKIPPED').map((c) => ({ check: checkOf(c), started: c.startedAt ?? '' }));
   runs.sort((a, b) => Number(a.check.pending) - Number(b.check.pending) || (a.started < b.started ? -1 : 1));
   return [...new Map(runs.map(({ check }) => [check.name, check] as const)).values()];
 }
