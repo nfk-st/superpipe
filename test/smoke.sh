@@ -270,6 +270,9 @@ else # ship's origin doesn't exist until its first push has failed
     git worktree remove $T/linked
     git -C $T/origin.git branch unfetched main
     expect "a --branch that's on origin is refused, though this clone never fetched it" refused 'The branch origin/unfetched already exists' pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch unfetched
+    git -C $T/origin.git branch nested/one main
+    expect "as is one that git can't keep beside a branch on origin, under it" refused 'origin has nested/one' pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch nested
+    expect 'or above it' refused 'origin has unfetched' pipeline start --slug demo --brief $T/brief.md --repo $REPO --branch unfetched/mine
   fi
   git clone -q $T/origin.git $T/elsewhere
   if [ -n "$OS" ]; then # a living spec that only origin has, until start fast-forwards main

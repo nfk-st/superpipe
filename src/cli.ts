@@ -289,10 +289,14 @@ async function start(o: { slug?: string; brief?: string; repo?: string; branch?:
     throw exists(branch, `To start over on this one, delete its workspace if it has one, then the branch: \`paradev workspaces list --local --search ${branch}\` gives the workspace's id (with --archived too, if you archived it), \`paradev workspaces delete <id> --local\` loses its uncommitted changes for good, and \`git -C ${repo} branch -D ${branch}\` its commits.`);
   }
   // Asked too, as this clone may never have fetched it, and then ship's push would be refused, hours from now.
-  const onOrigin = () => g.git(repo, ['ls-remote', 'origin', `refs/heads/${branch}`]).then((s) => s !== '', () => false);
-  if ((await taken(`refs/remotes/origin/${branch}`)) || (await onOrigin())) {
+  // Git can't keep a branch beside one whose name is a folder of it, either way round.
+  const above = branch.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'));
+  const onOrigin = await g.git(repo, ['ls-remote', 'origin', ...[branch, `${branch}/*`, ...above].map((b) => `refs/heads/${b}`)])
+    .then((s) => s.split('\n').filter(Boolean).map((l) => l.split('\t')[1].replace('refs/heads/', '')), (): string[] => []);
+  if ((await taken(`refs/remotes/origin/${branch}`)) || onOrigin.includes(branch)) {
     throw exists(`origin/${branch}`, `If an earlier run left it, delete it on origin if it's still there. If this clone still lists it, \`git -C ${repo} branch -dr origin/${branch}\` clears that.`);
   }
+  if (onOrigin.length) throw new Error(`The branch ${branch} couldn't be pushed: origin has ${onOrigin[0]}, and git can't keep both names. Start on another --branch.`);
   await checkAgents(repo, cfg);
   await checkGh(repo, cfg);
   await checkAgentTrust(repo, cfg);
