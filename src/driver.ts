@@ -445,8 +445,11 @@ const withBase = (st: RunState, cmd: string) => cmd.replaceAll('{base}', st.base
 async function discardLeftovers(st: RunState) {
   const left = await g.changedFiles(st.dir, 'HEAD');
   if (!left.length) return;
+  // While the PR is watched, no agent is at work, so the human may be.
+  const copy = st.watch?.gating ? copyRef(st) : undefined;
+  if (copy) await g.saveCopy(st.dir, copy);
   await g.resetHard(st.dir, 'HEAD');
-  await log(st, `undid ${left.length} file(s) the driver's commands left in the tree: ${g.firstTen(left)}`);
+  await log(st, `undid ${left.length} file(s) the driver's commands left in the tree: ${g.firstTen(left)}${copy ? `. A copy is at ${copy}` : ''}`);
 }
 
 /**
@@ -587,7 +590,9 @@ async function runStage(st: RunState, cfg: Config, stage: StageConfig): Promise<
   }
 
   // At a review-only stage too: don't spend reviewer time on a tree that's already red.
+  const judged = await g.head(st.dir);
   const gate = await runGate(st, cfg, stage);
+  if (gate.ok && st.watch) st.watch.gated = judged;
   if (!gate.ok) {
     if (stage.author) return { kind: 'retry', reason: gate.reason };
     const back = cfg.stages.slice(0, idx(cfg, stage.id)).findLast((s) => s.author && s.gate === 'green');
@@ -696,6 +701,11 @@ async function recover(st: RunState, cfg: Config, note?: string) {
   // A cut-off stage's agents may have switched it, and both branches below put that right.
   const off = copy ? undefined : await offBranch(st);
   if (off) throw new Error(off);
+  if (st.watch?.gating) {
+    const left = await g.uncommittedFiles(st.dir);
+    if (left.length) throw new Error(`The driver was stopped while its checks ran, and the worktree has uncommitted changes to ${g.firstTen(ticked(left))}, which could be theirs or yours. Commit what's yours and remove the rest, then resume.`);
+    delete st.watch.gating;
+  }
   if (st.authorCommit) {
     await g.attach(st.dir, st.branch);
     await g.resetHard(st.dir, st.authorCommit);
@@ -705,10 +715,9 @@ async function recover(st: RunState, cfg: Config, note?: string) {
     await settleTurn(st, cfg, stage, undefined);
     delete st.turnOpen;
     await log(st, 'settled the author turn the last driver left open');
-  } else if (st.setupDone && (st.pause || (stage.watch && !st.watch?.visiting && (await lastPushed(st)) === (await g.head(st.dir))))) {
+  } else if (st.setupDone && (st.pause || (stage.watch && !st.watch?.visiting))) {
     // Not before setup has succeeded: what setup itself left untracked must still pause the run. A stopped watch had no
-    // agent at work either, but its gate, which runs before a push, may have left files: the watch pauses on those,
-    // naming them.
+    // agent at work either.
     await keepHumanEdits(st, st.pause?.head ?? (await g.head(st.dir)));
   }
   if (copy) {
@@ -823,7 +832,6 @@ async function onAdvance(st: RunState, cfg: Config, stage: StageConfig, summary:
     // Back to watching, which pushes this visit's work.
     if (st.watch!.visiting?.ci) st.watch!.visited = st.watch!.visiting.ci;
     delete st.watch!.visiting;
-    st.watch!.gated = await g.head(st.dir);
     return;
   }
   const next = cfg.stages[cfg.stages.indexOf(stage) + 1];
@@ -845,18 +853,17 @@ export const gh = (dir: string, args: string[], sec = 120): Promise<{ code: numb
     (e) => ({ code: 1, output: e.code === 'ENOENT' ? "gh isn't on your PATH" : e.killed ? `no answer in ${sec}s` : e.stderr || e.message }),
   );
 
-/** What the driver last pushed, if anything. */
-const lastPushed = (st: RunState) =>
-  g.git(st.dir, ['rev-parse', '--verify', '-q', `refs/remotes/origin/${st.branch}`]).then((s) => s.trim(), () => undefined);
-
 /** After a rebase, the push may replace the PR's head, but only the head the driver rebased from: any other is someone else's push. */
 async function push(st: RunState) {
+  // Read first, as the human can commit while it pushes. That commit then counts as not pushed.
+  const head = await g.head(st.dir);
   const from = st.watch?.rebasedFrom;
-  // Once the rebase is pushed, the next push only adds to it, though `rebasedFrom` stays until the PR shows it.
-  const lease = from && (await lastPushed(st)) === from ? [`--force-with-lease=${st.branch}:${from}`] : [];
+  const there = from && (await g.git(st.dir, ['ls-remote', 'origin', `refs/heads/${st.branch}`])).split('\t')[0];
+  // `rebasedFrom` stays until the PR shows the rebase. Once origin has it, a push only adds to it, and needs no lease.
+  const lease = there && !(await g.isAncestor(st.dir, there, head)) ? [`--force-with-lease=${st.branch}:${from}`] : [];
   await g.git(st.dir, ['push', ...lease, '-u', 'origin', st.branch]);
-  // In a shallow or single-branch clone, git records only the base's.
-  await g.git(st.dir, ['update-ref', `refs/remotes/origin/${st.branch}`, `refs/heads/${st.branch}`]);
+  st.pushed = head;
+  await save(st);
 }
 
 /** Pushes, and opens the PR unless one is already open. A failed push throws; a failed `gh` only reports, since the branch is up. */
@@ -902,11 +909,14 @@ const quoted = (files: string[]) => ticked(files).join(', ');
 
 /** Runs the stage's gate on HEAD, for the watch to push once it passes. */
 async function gateToPush(st: RunState, cfg: Config, stage: StageConfig): Promise<GateResult> {
+  // Read first, as the human can commit while it runs.
+  const head = await g.head(st.dir);
+  st.watch!.gating = true;
+  await save(st);
   const gate = await awake(() => runGate(st, cfg, stage));
-  if (gate.ok) {
-    st.watch!.gated = await g.head(st.dir);
-    await save(st);
-  }
+  delete st.watch!.gating;
+  if (gate.ok) st.watch!.gated = head;
+  await save(st);
   return gate;
 }
 
@@ -1079,7 +1089,7 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
     if (edited.length) return { kind: 'pause', message: `The worktree has uncommitted changes to ${g.firstTen(ticked(edited))}, which the next rebase or visit could undo. Finish or remove them, then resume: what's there becomes your own commit on the PR.` };
     const head = await g.head(st.dir);
     // A visit's work, or the human's commits at a pause. Only to an open PR: a merged one's branch may be deleted, and a push would bring it back.
-    if ((await lastPushed(st)) !== head) {
+    if (pr.headRefOid !== head && st.pushed !== head) {
       // The human's commits haven't been through it, nor has a rebase whose gate was cut off or failed.
       if (watch.gated !== head) {
         const gate = await gateToPush(st, cfg, stage);

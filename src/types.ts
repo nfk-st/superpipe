@@ -171,6 +171,8 @@ export interface RunState {
   notes: string[];
   history: HistoryEntry[];
   activeTerminals: string[];
+  /** The commit the driver last pushed. Not read from git, which records no copy of origin's branch in a single-branch clone. */
+  pushed?: string;
   /**
    * The watch stage's watch.
    * - since: when it began, or the run was last resumed.
@@ -179,12 +181,13 @@ export interface RunState {
    * - seen: the comments and reviews (by node id) already given to a visit.
    * - scannedAt: when the comment lists were last read.
    * - gated: the last commit that passed the stage's gate. The watch pushes no other.
+   * - gating: the watch is running that gate, whose commands can leave files in the worktree.
    * - rebasedFrom: the PR's head before a rebase onto the moved base, the one head the push that follows may replace.
    *   Cleared once GitHub shows that push.
    * - rebasing: while that rebase is stopped on conflicts, the tip it's onto, the base it's from, and the files the stop
    *   left conflicted.
    */
-  watch?: { since: string; visiting?: { ci?: string }; visited?: string; seen?: string[]; scannedAt?: string; gated?: string; rebasedFrom?: string; rebasing?: { onto: string; from: string; files: string[] } };
+  watch?: { since: string; visiting?: { ci?: string }; visited?: string; seen?: string[]; scannedAt?: string; gated?: string; gating?: boolean; rebasedFrom?: string; rebasing?: { onto: string; from: string; files: string[] } };
   /** The deny rules the driver added to the worktree's Claude Code settings, so it takes back only its own. */
   claudeDeny?: { added: string[] };
 }
