@@ -55,7 +55,9 @@ if (a[0] === 'pr' && a[1] === 'view') {
     if (h === 4 && n > 1) pr({ state: 'MERGED' });
     pr({ statusCheckRollup: [test(h === 4 ? 'SUCCESS' : undefined)] });
   }
-  if (M === 'steward-steer') pr(h === 1 ? { statusCheckRollup: [test()] } : n === 1 ? { statusCheckRollup: [test('SUCCESS')] } : { state: 'MERGED' });
+  // steward-steer: CI never finishes on a head without the steered change.
+  const steered = () => execFileSync('git', ['-C', path.join(T, 'origin.git'), 'show', `${head}:src/add.sh`], { encoding: 'utf8' }).includes('# steered');
+  if (M === 'steward-steer') pr(!steered() ? { statusCheckRollup: [test()] } : n === 1 ? { statusCheckRollup: [test('SUCCESS')] } : { state: 'MERGED' });
   // steward-idle: the first read finds someone else's push. The third fails to read the comments, below.
   if (M === 'steward-idle') process.stderr.write('! gh: something to warn about\n');
   if (M === 'steward-idle') pr(V.reads === 1 ? { headRefOid: 'dead'.repeat(10) } : { statusCheckRollup: [test('SUCCESS'), lint('SUCCESS')] });

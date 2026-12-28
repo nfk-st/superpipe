@@ -679,9 +679,10 @@ async function recover(st: RunState, cfg: Config, note?: string) {
     await settleTurn(st, cfg, stage, undefined);
     delete st.turnOpen;
     await log(st, 'settled the author turn the last driver left open');
-  } else if (st.pause && st.setupDone) {
-    // Not before setup has succeeded: what setup itself left untracked must still pause the run.
-    await keepHumanEdits(st, st.pause);
+  } else if (st.setupDone && (st.pause || (stage.watch && !st.watch?.visiting && !st.watch?.rebasedFrom))) {
+    // Not before setup has succeeded: what setup itself left untracked must still pause the run. A stopped watch had no
+    // agent at work either, but after a rebase its gate may have left files: the watch pauses on those, naming them.
+    await keepHumanEdits(st, st.pause?.head ?? (await g.head(st.dir)));
   }
   if (copy) {
     const undone = await g.changedFiles(st.dir, copy);
@@ -701,11 +702,11 @@ async function recover(st: RunState, cfg: Config, note?: string) {
  * Edits made while the run was paused become the human's own commit, and the current stage's visit starts after it,
  * so the stage's next turn neither undoes them as out of its paths nor answers for them.
  */
-async function keepHumanEdits(st: RunState, p: Pause) {
+async function keepHumanEdits(st: RunState, before: string) {
   const edited = await g.changedFiles(st.dir, 'HEAD');
   if (edited.length) await g.commitAll(st.dir, 'chore: edits made while the run was paused');
   const now = await g.head(st.dir);
-  if (now === p.head) return;
+  if (now === before) return;
   st.stageStart[st.current] = now;
   await log(st, `kept what the human changed while the run was paused${edited.length ? `, committing ${g.firstTen(edited)}` : ''}`);
 }
@@ -1000,6 +1001,9 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
     const pr = view.json;
     if (!pr) return readFailed(`\`gh pr view ${st.branch}\``, view.output);
     if (pr.state !== 'OPEN') return { kind: 'ended', message: `PR ${pr.state.toLowerCase()}: ${pr.url}` };
+    // No agent is at work here, so they're the human's, and the gate after a rebase would delete them.
+    const edited = await g.uncommittedFiles(st.dir);
+    if (edited.length) return { kind: 'pause', message: `The worktree has uncommitted changes to ${g.firstTen(ticked(edited))}, which the next rebase or visit could undo. Finish or remove them, then resume: what's there becomes your own commit on the PR.` };
     const head = await g.head(st.dir);
     const pushed = await g.git(st.dir, ['rev-parse', '--verify', '-q', `refs/remotes/origin/${st.branch}`]).then((s) => s.trim(), () => undefined);
     // A visit's work, or the human's commits at a pause. Only to an open PR: a merged one's branch may be deleted, and a push would bring it back.

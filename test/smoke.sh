@@ -107,8 +107,9 @@ echo '{ "limits": { "stallSec": 1 }, "template": "smoke" }' > $H/config.json
 #   turn aborts the rebase itself. The human rebases by hand while someone else pushes to the PR, which the driver's
 #   push mustn't replace. steward-unmarked's main moves three times: with a conflict the steward first sends back to
 #   ship, then resolves; then with conflicts git can't mark, at a rebase's first stop and at a later one, which pause.
-#   steward-steer's driver runs in the background, watching CI that never finishes, until the human steers the run
-#   back to implement. Its change passes CI, and the PR merges.
+#   steward-steer's driver runs in the background, watching CI that never finishes. The human stops it, edits and
+#   resumes, then edits while it watches, which pauses the run, then steers the run back to implement. Its change
+#   passes CI, and the PR merges.
 # FAKE_MODE=interactive: an interactive grill stage first, whose author asks the human a question and stops. A few polls
 #   later the human has answered, and it writes the brief every later stage gets. interactive-silent's human never
 #   answers.
@@ -376,7 +377,8 @@ if [ "${FAKE_MODE:-}" = steward-steer ]; then
   # In the background, as if in another terminal, until the human steers the run while it watches the PR.
   pipeline resume $ID --approve --note 'keep it POSIX' > $T/resume.log 2>&1 &
   DRIVER=$!
-  for _ in $(seq 600); do grep -qF "\"msg\":\"watching the PR for $BR\"" $R/log.jsonl && break; sleep 0.1; done
+  watched() { for _ in $(seq 600); do [ "$(grep -cF "\"msg\":\"watching the PR for $BR\"" $R/log.jsonl)" -ge $1 ] && break; sleep 0.1; done; }
+  watched 1
 else
   # interrupt mode's Ctrl-C ends this driver with exit 130.
   pipeline resume $ID --approve --note 'keep it POSIX' 2>&1 | tee $T/resume.log || [ "${FAKE_MODE:-}" = interrupt ]
@@ -385,6 +387,17 @@ expect 'resume warned that the driver has moved since the run started' grep -q '
 
 case "${FAKE_MODE:-}" in
   steward-steer)
+    kill -INT $(cat $R/driver.pid); wait $DRIVER || true
+    echo true > $WT/tests/stopped.test.sh
+    pipeline resume $ID > $T/watch.log 2>&1 & DRIVER=$!
+    watched 2
+    expect 'an edit made after the driver was stopped was kept by the resume, as a commit' git -C $WT cat-file -e HEAD:tests/stopped.test.sh
+    echo true > $WT/tests/watching.test.sh
+    for _ in $(seq 100); do paused_at steward && break; sleep 0.1; done
+    expect 'an edit made while it watched paused the run, naming the file' jq -e '.status == "paused" and (.pause.message | contains("uncommitted changes to `tests/watching.test.sh`"))' $R/state.json
+    kill -INT $(cat $R/driver.pid 2>/dev/null) 2>/dev/null || true; wait $DRIVER || true # it has exited, unless it never paused
+    pipeline resume $ID > $T/watch.log 2>&1 & DRIVER=$!
+    watched 3
     PID=$(cat $R/driver.pid)
     pipeline status $ID > $T/status.log
     expect 'status shows the background driver watching at steward' grep -qF "running at steward, driven by pid $PID" $T/status.log
@@ -395,9 +408,10 @@ case "${FAKE_MODE:-}" in
     pipeline steer $ID --to implement --note 'mark add.sh as steered' 2>&1 | tee $T/steer.log
     CODE=0; wait $DRIVER || CODE=$?
     expect 'steer stopped the watching driver' grep -qx "Stopped the driver (pid $PID)." $T/steer.log
-    expect 'as Ctrl-C would, which exits 130 with how to resume' test $CODE = 130 -a -n "$(grep 'Interrupted. Resume with' $T/resume.log)"
+    expect 'as Ctrl-C would, which exits 130 with how to resume' test $CODE = 130 -a -n "$(grep 'Interrupted. Resume with' $T/watch.log)"
     expect "and sent the run back to implement, whose author had the human's note first" section_has 'implement-author-0 #4' 'Address this first' 'The human sent the run here: mark add.sh as steered'
     expect 'the steered change reached the PR, which merged' grep -qx '# steered' <(git -C $T/origin.git show $BR:src/add.sh)
+    expect "with both of the human's edits, outside implement's paths" test "$(git -C $T/origin.git ls-tree --name-only $BR tests/ | grep -c 'stopped\|watching')" = 2
     # As after a reboot: the pid file names some other program by now. perl, as a shell's background job would ignore SIGINT.
     perl -e '$SIG{INT} = "DEFAULT"; sleep 60' & OTHER=$!
     echo $OTHER > $R/driver.pid
@@ -680,7 +694,7 @@ case "${FAKE_MODE:-}" in
   steward) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 3" ;; # the loop-back and steward's second visit changed nothing
   steward-comments) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 1|fix: steward-author-0 visit 3" ;; # steward's second visit only replied
   steward-unmarked) SUBJECTS="docs: main starts a changelog|refactor: main changes old.sh|test: main adds a test|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;; # ship's second visit changed nothing
-  steward-steer) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|feat: implement-author-0 visit 4" ;; # ship's second visit changed nothing
+  steward-steer) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|$HUMAN|$HUMAN|feat: implement-author-0 visit 4" ;; # ship's second visit changed nothing
   steward-rebase) SUBJECTS="docs: main moves on|feat: main changes what add.sh must do|docs: main starts a changelog|docs: main rewrites its changelog|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 1" ;; # main's commits first, under the run's
   *) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;;
 esac
