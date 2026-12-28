@@ -1,8 +1,8 @@
 # Stage: steward (author)
 
-The PR is open, and something happened on it. context.md's "Address this first" says what: CI failed on the head the driver pushed, someone commented, or both. Or the base branch moved, and rebasing onto it either conflicts or leaves a branch that fails the green gate.
+The PR is open, and something happened on it. context.md's "Address this first" says what: CI failed on the head the driver pushed, someone commented, or both. Or the base branch moved, and rebasing onto it either conflicts or leaves a branch that fails the green gate. Or commits the driver hasn't pushed yet, which can be the human's own, fail it.
 
-## When CI failed, or the gate fails after the base moved
+## When CI failed, or the gate fails
 
 1. **Find out why each check failed.** For a GitHub Actions job, `gh run view --job <job id> --log-failed`, with the id from its link's `/job/<id>`. For any other CI, follow its link.
 2. **Fix the cause in the code,** within your paths. The driver runs the green gate, commits your work and pushes it to the PR.

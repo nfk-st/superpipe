@@ -695,9 +695,10 @@ async function recover(st: RunState, cfg: Config, note?: string) {
     await settleTurn(st, cfg, stage, undefined);
     delete st.turnOpen;
     await log(st, 'settled the author turn the last driver left open');
-  } else if (st.setupDone && (st.pause || (stage.watch && !st.watch?.visiting && !st.watch?.rebasedFrom))) {
+  } else if (st.setupDone && (st.pause || (stage.watch && !st.watch?.visiting && (await lastPushed(st)) === (await g.head(st.dir))))) {
     // Not before setup has succeeded: what setup itself left untracked must still pause the run. A stopped watch had no
-    // agent at work either, but after a rebase its gate may have left files: the watch pauses on those, naming them.
+    // agent at work either, but its gate, which runs before a push, may have left files: the watch pauses on those,
+    // naming them.
     await keepHumanEdits(st, st.pause?.head ?? (await g.head(st.dir)));
   }
   if (copy) {
@@ -812,6 +813,7 @@ async function onAdvance(st: RunState, cfg: Config, stage: StageConfig, summary:
     // Back to watching, which pushes this visit's work.
     if (st.watch!.visiting?.ci) st.watch!.visited = st.watch!.visiting.ci;
     delete st.watch!.visiting;
+    st.watch!.gated = await g.head(st.dir);
     return;
   }
   const next = cfg.stages[cfg.stages.indexOf(stage) + 1];
@@ -888,6 +890,16 @@ const withoutHints = (error: string) => error.split('\n').filter((l) => !l.start
 const ticked = (files: string[]) => files.map((f) => `\`${f}\``);
 const quoted = (files: string[]) => ticked(files).join(', ');
 
+/** Runs the stage's gate on HEAD, for the watch to push once it passes. */
+async function gateToPush(st: RunState, cfg: Config, stage: StageConfig): Promise<GateResult> {
+  const gate = await runGate(st, cfg, stage);
+  if (gate.ok) {
+    st.watch!.gated = await g.head(st.dir);
+    await save(st);
+  }
+  return gate;
+}
+
 /**
  * The base moved under the PR, so the branch moves onto its new tip, keeping the history linear. The green gate checks
  * the result before the next poll pushes it. A gate that fails is a visit for the stage, and so is a conflict, which
@@ -922,7 +934,7 @@ async function rebased(st: RunState, cfg: Config, stage: StageConfig, onto: stri
   st.stageStart[stage.id] = await g.head(st.dir);
   await save(st);
   await log(st, `${st.baseBranch} moved to ${at}: rebased ${st.branch} onto it${how}`);
-  const gate = await runGate(st, cfg, stage);
+  const gate = await gateToPush(st, cfg, stage);
   if (gate.ok) return gate;
   return {
     ok: false,
@@ -1058,6 +1070,12 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
     const head = await g.head(st.dir);
     // A visit's work, or the human's commits at a pause. Only to an open PR: a merged one's branch may be deleted, and a push would bring it back.
     if ((await lastPushed(st)) !== head) {
+      // The human's commits haven't been through it, nor has a rebase whose gate was cut off or failed.
+      if (watch.gated !== head) {
+        const gate = await gateToPush(st, cfg, stage);
+        // A pass is pushed at the next poll, as the PR may have ended while the gate ran.
+        return gate.ok ? undefined : { kind: 'event', feedback: [`The green gate fails on commits the PR doesn't have yet, so the driver hasn't pushed them. Some may be the human's own. To see them: \`git log -p origin/${st.branch}..HEAD\`. Make the gate pass:\n\n${gate.reason}`] };
+      }
       try {
         await push(st);
       } catch (e) {

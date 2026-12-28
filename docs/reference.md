@@ -302,6 +302,7 @@ The last stage watches the run's PR, every `watchSec` seconds, until it merges o
 - **CI fails** on the head the run pushed, once every check has finished. Only the newest run of each check counts. A visit answers every failure of that push. If the visit leaves the head unchanged and CI still fails, the run pauses instead.
 - **Someone with a role on the repo comments,** or a bot does, in a review, inline or in the conversation. The role is GitHub's: owner, member or collaborator. Anyone can comment on a public repo's PR, and the author runs with permission prompts off, so the driver skips everyone else. To pass on a stranger's comment, quote it in a `/superpipe` comment of your own. Each comment is handed to one visit. The author fixes the code where the comment is right, and otherwise replies on the PR to say why. Its prompt allows replying, and nothing else, on GitHub.
 - **The base branch moves.** The driver rebases the branch onto it, keeping the history linear, and runs the green gate before the push. A gate that fails is a visit. So is a rebase that conflicts: the author resolves each conflicting commit in turn, editing only the conflicted files, and the driver continues the rebase after each.
+- **Your own commits fail the green gate.** The driver runs it on commits and edits you make at a pause or with the driver stopped, before it pushes them. What fails isn't pushed until a visit has fixed it.
 
 A pause, a crash or a `--goto` in the middle of that rebase abandons it, resolutions and all. The branch goes back to the PR's head, and the watch starts the rebase over.
 
@@ -310,7 +311,7 @@ A pause, a crash or a `--goto` in the middle of that rebase abandons it, resolut
 The run pauses when:
 
 - **Someone else pushes to the branch.** Bring their commits into the worktree, then resume.
-- **A rebase conflicts in a file git can't mark,** a binary file or one deleted on one side. Rebase it by hand and resume, and the driver pushes the result.
+- **A rebase conflicts in a file git can't mark,** a binary file or one deleted on one side. Rebase it by hand and resume, and the driver pushes the result once it passes the green gate.
 - **You edit the worktree while it watches.** Finish, then resume: your changes become their own commit, pushed to the PR. If you stop the driver first, `resume` does the same without the pause. Switching the worktree to another branch pauses it too, until you switch back.
 - **`gh` fails five times running,** or the PR stays open for `watchDays` days. Resuming watches as long again.
 

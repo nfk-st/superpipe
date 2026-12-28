@@ -178,12 +178,13 @@ export interface RunState {
    * - visited: the head whose CI the last such visit answered, so CI still failing there pauses instead of looping.
    * - seen: the comments and reviews (by node id) already given to a visit.
    * - scannedAt: when the comment lists were last read.
+   * - gated: the last commit that passed the stage's gate. The watch pushes no other.
    * - rebasedFrom: the PR's head before a rebase onto the moved base, the one head the push that follows may replace.
    *   Cleared once GitHub shows that push.
    * - rebasing: while that rebase is stopped on conflicts, the tip it's onto, the base it's from, and the files the stop
    *   left conflicted.
    */
-  watch?: { since: string; visiting?: { ci?: string }; visited?: string; seen?: string[]; scannedAt?: string; rebasedFrom?: string; rebasing?: { onto: string; from: string; files: string[] } };
+  watch?: { since: string; visiting?: { ci?: string }; visited?: string; seen?: string[]; scannedAt?: string; gated?: string; rebasedFrom?: string; rebasing?: { onto: string; from: string; files: string[] } };
   /** The deny rules the driver added to the worktree's Claude Code settings, so it takes back only its own. */
   claudeDeny?: { added: string[] };
 }

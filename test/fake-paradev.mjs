@@ -198,6 +198,7 @@ if (c1 === 'agents' && c2 === 'create') {
     // the driver dies during a turn, and after the next, a turn aborts the rebase itself.
     'steward-author-0': () => {
       if (M === 'steward-comments') { if (k !== 2) fs.appendFileSync(path.join(dir, 'src/add.sh'), `# steward visit ${k}\n`); return verdict('advance'); }
+      if (M === 'steward-steer') { w('src/add.sh', 'echo $(($1 + $2))\n'); return verdict('advance'); }
       if (M === 'steward-unmarked') {
         if (k === 1) return verdict('revert', { target: 'ship', reason: "The changelog is ship's to merge." });
         if (k === 2) { w('CHANGELOG.md', '- something else\n- add.sh\n'); return verdict('advance'); }
