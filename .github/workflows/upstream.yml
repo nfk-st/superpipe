@@ -17,9 +17,11 @@ jobs:
       - name: Newest Paradev CLI
         env:
           GH_TOKEN: ${{ github.token }}
+        # By version, as Paradev's own latest tag names a major version, and has no download.
         run: |
-          gh release download cli-latest --repo ParadevAI/Paradev --pattern superset-linux-x64.tar.gz --output - | tar -xz -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/bin/superset" schema > "$RUNNER_TEMP/schema.json"
+          tag=$(gh release list --repo ParadevAI/Paradev --limit 100 --json tagName --jq '.[].tagName' | grep -E '^cli-v[0-9.]+$' | sort -V | tail -1)
+          gh release download "$tag" --repo ParadevAI/Paradev --pattern paradev-linux-x64.tar.gz --output - | tar -xz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/bin/paradev" schema > "$RUNNER_TEMP/schema.json"
       - name: Newest Claude Code
         run: |
           v=$(npm view @anthropic-ai/claude-code version)
