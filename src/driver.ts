@@ -833,10 +833,17 @@ export const gh = (dir: string, args: string[], sec = 120): Promise<{ code: numb
     (e) => ({ code: 1, output: e.code === 'ENOENT' ? "gh isn't on your PATH" : e.killed ? `no answer in ${sec}s` : e.stderr || e.message }),
   );
 
+/** What the driver last pushed, if anything. */
+const lastPushed = (st: RunState) =>
+  g.git(st.dir, ['rev-parse', '--verify', '-q', `refs/remotes/origin/${st.branch}`]).then((s) => s.trim(), () => undefined);
+
 /** After a rebase, the push may replace the PR's head, but only the head the driver rebased from: any other is someone else's push. */
 async function push(st: RunState) {
-  await g.git(st.dir, ['push', ...(st.watch?.rebasedFrom ? [`--force-with-lease=${st.branch}:${st.watch.rebasedFrom}`] : []), '-u', 'origin', st.branch]);
-  // The watch reads it to see what's pushed. In a shallow or single-branch clone, git records only the base's.
+  const from = st.watch?.rebasedFrom;
+  // Once the rebase is pushed, the next push only adds to it, though `rebasedFrom` stays until the PR shows it.
+  const lease = from && (await lastPushed(st)) === from ? [`--force-with-lease=${st.branch}:${from}`] : [];
+  await g.git(st.dir, ['push', ...lease, '-u', 'origin', st.branch]);
+  // In a shallow or single-branch clone, git records only the base's.
   await g.git(st.dir, ['update-ref', `refs/remotes/origin/${st.branch}`, `refs/heads/${st.branch}`]);
 }
 
@@ -1049,9 +1056,8 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
     const edited = await g.uncommittedFiles(st.dir);
     if (edited.length) return { kind: 'pause', message: `The worktree has uncommitted changes to ${g.firstTen(ticked(edited))}, which the next rebase or visit could undo. Finish or remove them, then resume: what's there becomes your own commit on the PR.` };
     const head = await g.head(st.dir);
-    const pushed = await g.git(st.dir, ['rev-parse', '--verify', '-q', `refs/remotes/origin/${st.branch}`]).then((s) => s.trim(), () => undefined);
     // A visit's work, or the human's commits at a pause. Only to an open PR: a merged one's branch may be deleted, and a push would bring it back.
-    if (pushed !== head) {
+    if ((await lastPushed(st)) !== head) {
       try {
         await push(st);
       } catch (e) {

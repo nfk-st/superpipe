@@ -110,8 +110,8 @@ echo '{ "limits": { "stallSec": 1 }, "template": "smoke" }' > $H/config.json
 #   push mustn't replace. steward-unmarked's main moves three times: with a conflict the steward first sends back to
 #   ship, then resolves; then with conflicts git can't mark, at a rebase's first stop and at a later one, which pause.
 #   steward-steer's driver runs in the background, watching CI that never finishes. The human stops it, edits and
-#   resumes, then edits while it watches, then switches branch, each of which pauses the run, then steers the run back
-#   to implement. Its change passes CI, and the PR merges.
+#   resumes, then edits while it watches, then switches branch, each of which pauses the run. main moves,
+#   then the human steers the run back to implement. Its change passes CI, and the PR merges.
 # FAKE_MODE=interactive: an interactive grill stage first, whose author asks the human a question and stops. A few polls
 #   later the human has answered, and it writes the brief every later stage gets. interactive-silent's human never
 #   answers.
@@ -407,6 +407,9 @@ case "${FAKE_MODE:-}" in
     expect 'as did switching the worktree to another branch, naming it' jq -e '.status == "paused" and (.pause.message | contains("on branch my-fix, not the run'"'"'s branch"))' $R/state.json
     git -C $WT switch -q $BR
     rewatch 4
+    # main moves, and the PR shows the driver's rebase for a few quiet reads, which save nothing before the steer.
+    git -C $T/elsewhere -c user.email=t@t -c user.name=t commit -q --allow-empty -m 'chore: main moves' && git -C $T/elsewhere push -q origin main
+    for _ in $(seq 100); do git -C $T/origin.git merge-base --is-ancestor main $BR && jq -e '.n >= 3' $T/gh-views.json > /dev/null && break; sleep 0.1; done
     PID=$(cat $R/driver.pid)
     pipeline status $ID > $T/status.log
     expect 'status shows the background driver watching at steward' grep -qF "running at steward, driven by pid $PID" $T/status.log
@@ -419,6 +422,7 @@ case "${FAKE_MODE:-}" in
     expect 'steer stopped the watching driver' grep -qx "Stopped the driver (pid $PID)." $T/steer.log
     expect 'as Ctrl-C would, which exits 130 with how to resume' test $CODE = 130 -a -n "$(grep 'Interrupted. Resume with' $T/watch.log)"
     expect "and sent the run back to implement, whose author had the human's note first" section_has 'implement-author-0 #4' 'Address this first' 'The human sent the run here: mark add.sh as steered'
+    expect "ship's push of it was a plain one, as the rebase before it had long been pushed" lacks grep -q 'Pushing failed' $R/log.jsonl
     expect 'the steered change reached the PR, which merged' grep -qx '# steered' <(git -C $T/origin.git show $BR:src/add.sh)
     expect "with both of the human's edits, outside implement's paths" test "$(git -C $T/origin.git ls-tree --name-only $BR tests/ | grep -c 'stopped\|watching')" = 2
     # As after a reboot: the pid file names some other program by now. perl, as a shell's background job would ignore SIGINT.
@@ -719,7 +723,7 @@ case "${FAKE_MODE:-}" in
   steward) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 3" ;; # the loop-back and steward's second visit changed nothing
   steward-comments) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 1|fix: steward-author-0 visit 3|fix: steward-author-0 visit 4" ;; # steward's second visit only replied
   steward-unmarked) SUBJECTS="docs: main starts a changelog|refactor: main changes old.sh|test: main adds a test|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;; # ship's second visit changed nothing
-  steward-steer) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|$HUMAN|$HUMAN|feat: implement-author-0 visit 4" ;; # ship's second visit changed nothing
+  steward-steer) SUBJECTS="chore: main moves|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|$HUMAN|$HUMAN|feat: implement-author-0 visit 4" ;; # ship's second visit changed nothing
   steward-rebase) SUBJECTS="docs: main moves on|feat: main changes what add.sh must do|docs: main starts a changelog|docs: main rewrites its changelog|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 1" ;; # main's commits first, under the run's
   *) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;;
 esac
