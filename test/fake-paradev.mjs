@@ -197,6 +197,7 @@ if (c1 === 'agents' && c2 === 'create') {
     // it. The notes' conflict it resolves at once. At the changelog's next conflict a turn blocks. After the resume,
     // the driver dies during a turn, and after the next, a turn aborts the rebase itself.
     'steward-author-0': () => {
+      if (M === 'steward-comments' && k === 4) return verdict('blocked', { reason: 'Which sum should it say?' });
       if (M === 'steward-comments') { if (k !== 2) fs.appendFileSync(path.join(dir, 'src/add.sh'), `# steward visit ${k}\n`); return verdict('advance'); }
       if (M === 'steward-steer') { w('src/add.sh', 'echo $(($1 + $2))\n'); return verdict('advance'); }
       if (M === 'steward-unmarked') {

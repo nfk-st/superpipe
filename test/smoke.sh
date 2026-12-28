@@ -102,7 +102,7 @@ echo '{ "limits": { "stallSec": 1 }, "template": "smoke" }' > $H/config.json
 #   has someone else's push on it, then passes CI and never merges, until the watch runs out, twice. Its checkout tracks
 #   only main, as `git clone --depth 1` or `--single-branch` leaves it. steward-comments'
 #   PR gets comments while CI runs, then a reply in a thread, then CI fails alongside a new comment; the steward answers
-#   each as a visit. The PR merges during the last, whose commit misses it. test/pr-reading.test.mjs has the rules for what counts.
+#   each as a visit. The last blocks and is resumed, and the PR merges during it, so its commit misses it. test/pr-reading.test.mjs has the rules for what counts.
 #   steward-rebase's main moves under the PR four times: cleanly; in a way the
 #   rebased branch fails the gate on, which the steward fixes; with conflicts at two stops, which the steward resolves
 #   turn by turn; then with one it blocks on. The human starts a rebase and leaves it, the driver dies mid-turn, and a
@@ -462,8 +462,12 @@ case "${FAKE_MODE:-}" in
     expect "CI failing on the head that visit left unchanged still got a visit, as the visit answered only comments" section_has 'steward-author-0 #3' 'Address this first' "CI failed on the PR's head"
     expect 'along with the comment that came with it' section_has 'steward-author-0 #3' 'Address this first' '  > Any update on the negatives?'
     expect 'after the first look, the comment lists were re-read with since' grep -qF -- '--slurp --method GET -f since=' $T/gh-calls
+    expect 'a visit that blocked on its comment paused the run' paused_at steward
+    pipeline resume $ID 2>&1 | tee -a $T/resume.log
+    expect 'and went on after the resume with that comment, though the watch had marked it as given' section_has 'steward-author-0 #5' 'Address this first' '  > Fine to merge. Could it say what it adds?'
+    expect 'and with why it had stopped' section_has 'steward-author-0 #5' 'Address this first' 'Which sum should it say?'
     LATE=$(git -C $WT log -1 --format='%h %s')
-    expect 'the commit of a visit the PR merged during was not pushed' test "$(git -C $T/origin.git log -1 --format=%s $BR)" = 'fix: steward-author-0 visit 3' -a "${LATE#* }" = 'fix: steward-author-0 visit 4'
+    expect 'the commit of a visit the PR merged during was not pushed' test "$(git -C $T/origin.git log -1 --format=%s $BR)" = 'fix: steward-author-0 visit 3' -a "${LATE#* }" = 'fix: steward-author-0 visit 5'
     MISSED=". 1 commit(s) missed it, and are only on the local $BR: $LATE" ;;
   steward-rebase)
     B1=$(git -C $T/origin.git rev-parse main~3) B2=$(git -C $T/origin.git rev-parse main~2) B3=$(git -C $T/origin.git rev-parse main~1) B4=$(git -C $T/origin.git rev-parse main)
@@ -733,7 +737,7 @@ case "${FAKE_MODE:-}" in
   cap) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|test: a case the human adds while paused|chore: ship-author-0 visit 1" ;;
   openspec-bad) SUBJECTS="docs: spec-author-0 visit 2|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 3|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;;
   steward) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 3" ;; # the loop-back and steward's second visit changed nothing
-  steward-comments) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 1|fix: steward-author-0 visit 3|fix: steward-author-0 visit 4" ;; # steward's second visit only replied
+  steward-comments) SUBJECTS="docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 1|fix: steward-author-0 visit 3|fix: steward-author-0 visit 5" ;; # steward's second visit only replied, and its fourth blocked
   steward-unmarked) SUBJECTS="docs: main starts a changelog|refactor: main changes old.sh|test: main adds a test|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1" ;; # ship's second visit changed nothing
   steward-steer) SUBJECTS="chore: main moves|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|$HUMAN|fix: steward-author-0 visit 1|$HUMAN|feat: implement-author-0 visit 4" ;; # ship's second visit changed nothing
   steward-rebase) SUBJECTS="docs: main moves on|feat: main changes what add.sh must do|docs: main starts a changelog|docs: main rewrites its changelog|docs: spec-author-0 visit 1|$HUMAN|test: tests-author-0 visit 2|feat: implement-author-0 visit 2|test: tests-author-0 visit 3|chore: ship-author-0 visit 1|fix: steward-author-0 visit 1" ;; # main's commits first, under the run's

@@ -1233,8 +1233,9 @@ export async function drive(st: RunState, cfg: Config) {
         await log(st, `reverted ${stage.id} → ${outcome.target}`);
         break;
       case 'escalate':
-        // A revision round's demands still stand. A revert's reasons live on in the context's revisit section.
-        st.feedback = st.reviewRounds ? [...st.feedback, outcome.reason] : [outcome.reason];
+        // A revision round's demands still stand, and so does what called for a watch stage's visit, which the watch
+        // won't give again. A revert's reasons live on in the context's revisit section.
+        st.feedback = st.reviewRounds || st.watch?.visiting ? [...st.feedback, outcome.reason] : [outcome.reason];
         await pause(st, { kind: 'escalation', message: outcome.reason });
         break;
     }
