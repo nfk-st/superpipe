@@ -44,7 +44,9 @@ export async function buildProfile(repo: string) {
 
 export async function exportProfile(repo: string) {
   const { profile } = await findProfile(repo);
-  console.log(JSON.stringify(profile, null, 2));
+  // An https origin can hold the operator's own token, and this is printed for a teammate.
+  const remote = String(profile.remote).replace(/^(https?:\/\/)[^@/]+@/i, '$1');
+  console.log(JSON.stringify({ ...profile, remote }, null, 2));
 }
 
 export async function importProfile(file: string) {

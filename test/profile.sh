@@ -8,6 +8,9 @@ mkdir -p $REPO $H/repos && git -C $REPO init -q -b main && git -C $REPO remote a
 echo '{ "remote": "ssh://git@github.com/acme/widget", "commands": { "test": "mine" }, "paths": { "tests": ["**/*.test.ts"] } }' > $H/repos/mine.json
 pipeline profile export --repo $REPO > $T/out.json
 expect "export prints the profile for the repo's remote" json '.commands.test == "mine" and .remote == "ssh://git@github.com/acme/widget"' $T/out.json
+alt token repos/mine.json '.remote = "https://x-access-token:not-a-real-token@github.com/acme/widget.git"'
+using token profile export --repo $REPO > $T/token.json
+expect "without the token an https remote can hold, as it's for a teammate" json '.remote == "https://github.com/acme/widget.git"' $T/token.json
 
 H2=$T/home2
 imp() { PIPELINE_HOME=$H2 pipeline profile import "$@"; }

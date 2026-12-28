@@ -8,7 +8,7 @@ superpipe runs each feature in a fresh worktree of this repo. It runs the profil
 
 Read the reference's "Profiles" section first: it documents every field. Then read this repo: its instruction file (`AGENTS.md` or `CLAUDE.md`), package manifests and lockfiles, CI config, task runners (Makefile, nx, turbo and the like), where its tests live, and how recent merged PRs look (`gh pr list --state merged --limit 20 --json title,body,headRefName`).
 
-- **`remote`:** exactly what `git remote get-url origin` prints.
+- **`remote`:** what `git remote get-url origin` prints, without any username or token in an https URL.
 - **`setup`:** what a fresh clone needs before the tests and checks can run, such as a frozen-lockfile install and any build whose output they need. It runs in a fresh worktree, so don't count on anything this checkout has already built or keeps gitignored. Anything it writes must be gitignored.
 - **`commands.test`:** the repo's unit tests. Non-interactive, no watch mode, and no services or credentials a fresh worktree won't have.
 - **`commands.checks`:** what a PR must pass that the tests don't cover, such as a typecheck, lint and format check. They must only check: one that edits a tracked file, such as `lint --fix`, fails the gate.
