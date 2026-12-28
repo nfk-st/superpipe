@@ -46,7 +46,7 @@ for (const [cmd, flags] of Object.entries(USED)) {
 const src = read('../src/paradev.ts');
 const calls = [...src.matchAll(/\['([a-z]+)', '([a-z]+)'/g)].map((m) => `${m[1]} ${m[2]}`);
 const flags = [...src.matchAll(/'--([a-z-]+)'/g)].map((m) => m[1]);
-const unlisted = [...new Set([...calls.filter((c) => !(c in USED)), ...flags.filter((f) => !Object.values(USED).flat().includes(f) && !global.has(f) && f !== 'help').map((f) => `--${f}`)])];
+const unlisted = [...new Set([...calls.filter((c) => !(c in USED)), ...flags.filter((f) => !Object.values(USED).flat().includes(f) && !global.has(f)).map((f) => `--${f}`)])];
 if (unlisted.length) problems.push(`src/paradev.ts runs ${unlisted.join(', ')}, which USED in test/upstream.mjs doesn't list. Add it there.`);
 
 const deny = [...read('../src/driver.ts').match(/CLAUDE_DENY = \[([^\]]+)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1].replace(/^Bash\((\w+):.*$/, '$1'));

@@ -323,7 +323,7 @@ git -C <repo> branch -D <branch>               # -D: a rebase or squash merge le
 
 ## Supervision
 
-When the CLI has `agents wait`, the driver uses it. It polls instead on older CLIs, and for any agent that reports no state after launch, and logs "reports no state hooks" when it does.
+The driver watches an agent with `agents wait`. It polls instead for any agent that reports no state after launch, and logs "reports no state hooks" when it does.
 
 Polling looks for the verdict file, checks `terminals list` for an exited process, and treats a screen unchanged for `limits.stallSec` as idle. The stock Claude and Codex presets bypass permission prompts, so a quiet screen is normally not a prompt.
 
@@ -363,7 +363,7 @@ node --test test/check-target.test.mjs    # which jumps between stages need --ap
 FAKE_MODE=steward-comments bash test/smoke.sh   # one mode; smoke.sh's header says what each covers
 ```
 
-`test/matrix.sh` holds the full list of configurations, and a GitHub Action (`test.yml`) runs it on Linux on every push. `FAKE_NO_WAIT=` (empty) exercises the `agents wait` path; add `FAKE_HOOKLESS=1 PIPELINE_STATE_GRACE_MS=500` for an agent with no state hooks.
+`test/matrix.sh` holds the full list of configurations, and a GitHub Action (`test.yml`) runs it on Linux on every push. The smoke's agents have no state hooks, so the driver polls; `FAKE_HOOKLESS=` (empty) exercises the `agents wait` path.
 
 **Upstream:** a daily GitHub Action runs `test/upstream.mjs` against the newest Paradev CLI and Claude Code. It checks that every paradev command and flag superpipe passes still exists, that Claude Code still has the tools the deny rules name and the bypass-warning setting `start` reads, and that the trust keys `start` reads are unchanged. A failure opens or updates one issue labelled `upstream`. The file's header shows how to run it against your own versions.
 - It sees the newest releases, not the versions on your Mac. Codex's models need a login, so `start` checks those.

@@ -83,7 +83,7 @@ export interface Config {
     /** How long an agent may sit waiting for your input. */
     humanWaitSec: number;
     defaultTimeoutSec: number;
-    /** Polling (a CLI without `agents wait`, or an agent that reports no state): a screen unchanged this long counts as idle. */
+    /** Polling (an agent that reports no state): a screen unchanged this long counts as idle. */
     stallSec: number;
     /** How often a watch stage reads its PR. */
     watchSec: number;

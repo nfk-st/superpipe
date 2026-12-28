@@ -129,16 +129,6 @@ export async function terminalsRead(workspaceId: string, terminalId: string): Pr
   return r.text;
 }
 
-let waitSupported: boolean | undefined;
-/** `agents wait`/`explain` arrived after CLI 1.37. Detected once from `agents --help`. */
-export async function hasAgentsWait(): Promise<boolean> {
-  if (waitSupported === undefined) {
-    const r = await call(['agents', '--help']);
-    waitSupported = /^\s+wait\b/m.test(r.stdout + r.stderr);
-  }
-  return waitSupported;
-}
-
 export async function terminalsSend(workspaceId: string, terminalId: string, text: string) {
   await plain(['terminals', 'send', '--local', '--workspace', workspaceId, '--terminal', terminalId, '--text', text]);
 }

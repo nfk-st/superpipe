@@ -1,9 +1,9 @@
 /**
  * Watches one agent until it writes a valid verdict, gives up, or dies. The verdict file is the source of truth.
  * - byWait, for agents that report state through Paradev's hooks: `agents wait` also sees "waiting for input".
- * - byPolling, for a CLI without `agents wait` (1.37), and for agents that report no state, such as a custom row that
- *   runs `opencode`: `agents wait` only returns for those when the process exits, so a hang would sit out the stage
- *   timeout. It can't tell a permission prompt from an idle screen, so it relies on the agent's row bypassing prompts.
+ * - byPolling, for agents that report no state, such as a custom row that runs `opencode`: `agents wait` only returns
+ *   for those when the process exits, so a hang would sit out the stage timeout. It can't tell a permission prompt from
+ *   an idle screen, so it relies on the agent's row bypassing prompts.
  */
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -93,7 +93,6 @@ async function readVerdict(o: SuperviseOpts): Promise<{ kind: 'missing' } | { ki
 }
 
 export async function supervise(o: SuperviseOpts): Promise<AgentResult> {
-  if (!(await sup.hasAgentsWait())) return byPolling(o);
   if (await reportsState(o)) return byWait(o);
   await o.log(`${o.label} reports no state hooks; watching its screen`);
   return byPolling(o);

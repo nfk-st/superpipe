@@ -113,10 +113,10 @@ echo '{ "limits": { "stallSec": 1 }, "template": "smoke" }' > $H/config.json
 #   later the human has answered, and it writes the brief every later stage gets. interactive-silent's human never
 #   answers.
 # Every mode but those that stop earlier has the human edit the spec at the approval pause.
-# FAKE_NO_WAIT (set by default) hides `agents wait`, so the driver polls; FAKE_NO_WAIT= gives it the wait strategy.
+# FAKE_HOOKLESS (set by default) gives the agents no state hooks, so the driver polls; FAKE_HOOKLESS= gives it the wait strategy.
 # Every mode sends the run back from review to tests, which must keep implement's work in the tree. Spec's reviewer
 # and ship's author switch branch where nothing after them would bring the run back, which mustn't take it off its own.
-export REPO FAKE_ROOT=$T/root PARADEV_BIN=$HERE/fake-paradev.mjs PIPELINE_POLL_MS=${PIPELINE_POLL_MS:-200} FAKE_NO_WAIT=${FAKE_NO_WAIT-1}
+export REPO FAKE_ROOT=$T/root PARADEV_BIN=$HERE/fake-paradev.mjs PIPELINE_POLL_MS=${PIPELINE_POLL_MS:-200} PIPELINE_STATE_GRACE_MS=0 FAKE_HOOKLESS=${FAKE_HOOKLESS-1}
 mkdir -p $FAKE_ROOT
 cat > $T/run/templates/smoke.json <<'JSON'
 { "stages": [
@@ -324,11 +324,11 @@ fi
 if [ "${FAKE_MODE:-}" = noverdict ]; then
   expect "billing, 401 and quota words on the idle author's screen were retried, not fatal" jq -e '.current == "spec" and .status == "paused" and (.pause.message | startswith("spec failed 3 attempts"))' $R/state.json
   expect "an invalid verdict it never rewrote failed the first attempt once it went idle, and the next was told what was wrong" section_has 'spec-author-0 #2' 'Address this first' 'wrote an invalid verdict twice: "verdict" must be'
-  if [ -z "$FAKE_NO_WAIT" ]; then
+  if [ -z "$FAKE_HOOKLESS" ]; then
     expect 'an author the nudge led to ask something was waited for, then failed when it still wrote none' test "$(grep -A1 'is waiting for input' $R/log.jsonl | grep -c 'retry: claude ended its turn twice')" = 1
     expect 'and one that exited after the nudge was reported as gone' jq -e '.pause.message | contains("claude exited without a verdict")' $R/state.json
   fi
-  FAKE_NO_WAIT= FAKE_WAIT_FAILS=1 pipeline resume $ID > $T/resume-lost.log 2>&1
+  FAKE_HOOKLESS= FAKE_WAIT_FAILS=1 pipeline resume $ID > $T/resume-lost.log 2>&1
   expect 'losing contact with an author paused the run' jq -e '.status == "paused" and (.pause.message | contains("paradev agents wait keeps failing"))' $R/state.json
   expect 'rather than launching another beside it' test "$(cat $FAKE_ROOT/count-spec-author-0)" = 4
   FAKE_CLOSE_FAILS=1 pipeline resume $ID >> $T/resume-lost.log 2>&1
@@ -513,7 +513,7 @@ case "${FAKE_MODE:-}" in
     expect 'its context lifted contract rule 5' section_has 'grill-author-0 #1' 'The human is at your terminal' "contract rule 5 doesn't apply"
     expect 'nobody nudged it while it waited for the human' lacks grep -q 'verdict-grill-author.json' $FAKE_ROOT/sent.log
     expect 'so it ran once' test "$(cat $FAKE_ROOT/count-grill-author-0)" = 1
-    if [ -z "$FAKE_NO_WAIT" ]; then expect 'though a wait for the human failed' grep -q 'agents wait failed while claude waits for you; trying again' $R/log.jsonl; fi
+    if [ -z "$FAKE_HOOKLESS" ]; then expect 'though a wait for the human failed' grep -q 'agents wait failed while claude waits for you; trying again' $R/log.jsonl; fi
     expect "the brief grill wrote replaced the run's, for spec's author" section_has 'spec-author-0 #1' 'Brief' 'Negative numbers are an error.'
     expect 'and the last stage' section_has 'ship-author-0 #1' 'Brief' 'Negative numbers are an error.'
     expect 'the driver said so' grep -q '"msg":"took the brief grill wrote"' $R/log.jsonl

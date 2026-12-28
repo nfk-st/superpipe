@@ -411,8 +411,7 @@ async function probe(o: { workspace?: string; agent?: string; model?: string; ef
         ? `Ask me what my favourite colour is, then end your turn and wait for my reply. Once I've replied, ${write}`
         : `Do nothing except this: ${write}`;
 
-  const strategy = (await sup.hasAgentsWait()) ? 'agents wait, or polling if it reports no state' : 'polling';
-  console.log(`Probing ${o.agent}${o.model ? `:${o.model}` : ''} (mode: ${mode}, supervision: ${strategy})`);
+  console.log(`Probing ${o.agent}${o.model ? `:${o.model}` : ''} (mode: ${mode})`);
   const t0 = Date.now();
   const { sessionId } = await sup.agentsCreate({ agent: o.agent, model: o.model, effort: o.effort, workspaceId: o.workspace, prompt });
   console.log(`terminal ${sessionId}`);

@@ -23,7 +23,7 @@ if (fs.existsSync(asked) && process.env.FAKE_MODE === 'interactive-silent') {
   if (++q.checks < 6) fs.writeFileSync(asked, JSON.stringify(q));
   else {
     fs.writeFileSync(path.join(q.dir, '.pipeline/run/brief.md'), 'Add add.sh, which prints the sum of its two arguments. Negative numbers are an error.\n');
-    fs.writeFileSync(path.join(q.dir, q.vrel), JSON.stringify({ stage: 'grill', verdict: 'advance', summary: 'grilled the brief', reason: 'the human agreed with it' }));
+    fs.writeFileSync(path.join(q.dir, q.vrel), JSON.stringify({ verdict: 'advance', summary: 'grilled the brief', reason: 'the human agreed with it' }));
     fs.rmSync(asked);
   }
 }
@@ -43,7 +43,6 @@ if ((c1 === 'terminals' && c2 === 'list') || (c1 === 'agents' && c2 === 'wait'))
 // The spec author's verdict, in the interactive mode, until a nudge asks for it.
 const held = path.join(ROOT, 'held.json');
 const gone = path.join(ROOT, `gone-${flag('terminal')}`);
-if (c1 === 'agents' && c2 === '--help') out(process.env.FAKE_NO_WAIT ? 'Commands:\n  create\n  list\n  read\n' : 'Commands:\n  create\n  list\n  read\n  wait\n  explain\n');
 // The driver gets the signal the marker names while it watches an agent: SIGKILL as a crash or reboot leaves it, SIGINT as Ctrl-C.
 const killFile = path.join(ROOT, 'kill-driver');
 if (c1 === 'terminals' && c2 === 'list' && fs.existsSync(killFile)) { const sig = fs.readFileSync(killFile, 'utf8') || 'SIGKILL'; fs.rmSync(killFile); process.kill(process.ppid, sig); }
@@ -110,7 +109,7 @@ if (c1 === 'agents' && c2 === 'create') {
   const venv = () => { const d = path.join(dir, 'venv', ...['a', 'b', 'c'].map((c) => c.repeat(195))); fs.mkdirSync(d, { recursive: true }); for (let i = 0; i < 4000; i++) fs.writeFileSync(path.join(d, `${i}.py`), ''); };
   // FAKE_MODE=ship: one well-formed commit subject and one the driver must reject, on every visit.
   const subject = process.env.FAKE_MODE === 'ship' ? { 'spec-author-0': 'docs: spec add.sh', 'tests-author-0': 'Added tests' }[key] : undefined;
-  const verdict = (verdict, extra = {}) => w(vrel, JSON.stringify({ stage, verdict, summary: `${key} visit ${k}`, reason: extra.reason ?? 'ok', ...(subject ? { subject } : {}), ...extra }));
+  const verdict = (verdict, extra = {}) => w(vrel, JSON.stringify({ verdict, summary: `${key} visit ${k}`, reason: extra.reason ?? 'ok', ...(subject ? { subject } : {}), ...extra }));
   const ctx = fs.readFileSync(path.join(dir, '.pipeline/run/context.md'), 'utf8');
   fs.appendFileSync(path.join(ROOT, 'contexts.log'), `\n===== ${key} #${k}\n${prompt}\n----- ${flag('agent')} ${flag('model')} ${flag('effort')}\n${ctx}`);
   // The Claude Code settings each launch would have read, for the deny-rule asserts.
@@ -152,7 +151,7 @@ if (c1 === 'agents' && c2 === 'create') {
     },
     'tests-reviewer-1': () => {
       if (k === 1) return verdict('revert', { target: 'tests', reason: 'No negative-number case.' });
-      if (k === 2) return w(vrel, JSON.stringify({ stage, verdict: 'advance', reason: 'ok' })); // no summary: invalid until nudged
+      if (k === 2) return w(vrel, JSON.stringify({ verdict: 'advance', reason: 'ok' })); // no summary: invalid until nudged
       // reviewfail: blocks on the visit after review's revert, once the tests author has committed new work.
       if (M === 'reviewfail' && k === 3) return verdict('blocked', { reason: 'Needs a human decision on the zero case.' });
       if (M === 'reviewfail' && k === 4) { // commits behind the driver's back, which leaves a clean tree
@@ -241,7 +240,7 @@ if (c1 === 'agents' && c2 === 'create') {
     fs.writeFileSync(path.join(gitDir, 'index.lock'), '');
     verdict('advance');
   }
-  else if (M === 'noverdict' && key === 'spec-author-0') { if (k === 1) w(vrel, '{ "stage": "spec" }'); } // goes idle with no valid verdict
+  else if (M === 'noverdict' && key === 'spec-author-0') { if (k === 1) w(vrel, '{}'); } // goes idle with no valid verdict
   else if (M === 'badrevert' && key === 'implement-author-0' && k === 1) verdict('revert', { target: 'review', reason: 'Review can sort out overflow.' }); // forward: invalid
   else if (M === 'authorrevert' && key === 'implement-author-0' && k === 2) { // a finished draft never committed, and an edit outside implement's paths
     w('src/add.sh', 'echo $(($1 + $2))\n'); w('tests/add.test.sh', 'exit 0\n'); fs.rmSync(path.join(dir, 'src/old.sh'), { force: true });
