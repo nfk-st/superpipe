@@ -80,8 +80,8 @@ echo '{ "limits": { "stallSec": 1 }, "template": "smoke" }' > $H/config.json
 #   pause, then its settings file is. Either way the settings are shared, so the driver must leave them alone.
 # FAKE_MODE=watchfail (with the wait strategy): watching one reviewer throws while the other is still at work.
 # FAKE_MODE=interrupt: Ctrl-C while implement's author is mid-draft, then a resume.
-# FAKE_MODE=cap: a cap of six stage runs pauses the run at implement, where the human commits a test; the resume's
-#   fresh count gets it to DONE. .claude/settings.local.json isn't ignored, so the driver must leave it alone.
+# FAKE_MODE=cap: a cap of six stage runs pauses the run at implement, where the human tries a resume from another
+#   branch, then commits a test on the run's; the resume's fresh count gets it to DONE. .claude/settings.local.json isn't ignored, so the driver must leave it alone.
 # FAKE_MODE=route: review's reviewers name different stages, and tests pass the defect on to implement unchanged.
 #   The test command fails once where it should pass; the green gate's re-run must absorb it.
 # FAKE_MODE=noverdict: spec's author never writes a verdict, over a screen full of billing, 401 and quota words. Its
@@ -109,8 +109,8 @@ echo '{ "limits": { "stallSec": 1 }, "template": "smoke" }' > $H/config.json
 #   push mustn't replace. steward-unmarked's main moves three times: with a conflict the steward first sends back to
 #   ship, then resolves; then with conflicts git can't mark, at a rebase's first stop and at a later one, which pause.
 #   steward-steer's driver runs in the background, watching CI that never finishes. The human stops it, edits and
-#   resumes, then edits while it watches, which pauses the run, then steers the run back to implement. Its change
-#   passes CI, and the PR merges.
+#   resumes, then edits while it watches, then switches branch, each of which pauses the run, then steers the run back
+#   to implement. Its change passes CI, and the PR merges.
 # FAKE_MODE=interactive: an interactive grill stage first, whose author asks the human a question and stops. A few polls
 #   later the human has answered, and it writes the brief every later stage gets. interactive-silent's human never
 #   answers.
@@ -388,17 +388,22 @@ expect 'resume warned that the driver has moved since the run started' grep -q '
 
 case "${FAKE_MODE:-}" in
   steward-steer)
-    kill -INT $(cat $R/driver.pid); wait $DRIVER || true
+    rewatch() { pipeline resume $ID > $T/watch.log 2>&1 & DRIVER=$!; watched $1; }
+    stop() { kill -INT $(cat $R/driver.pid 2>/dev/null) 2>/dev/null || true; wait $DRIVER || true; }
+    pauses() { for _ in $(seq 100); do paused_at steward && break; sleep 0.1; done; stop; } # stopped only if it never pauses
+    stop
     echo true > $WT/tests/stopped.test.sh
-    pipeline resume $ID > $T/watch.log 2>&1 & DRIVER=$!
-    watched 2
+    rewatch 2
     expect 'an edit made after the driver was stopped was kept by the resume, as a commit' git -C $WT cat-file -e HEAD:tests/stopped.test.sh
     echo true > $WT/tests/watching.test.sh
-    for _ in $(seq 100); do paused_at steward && break; sleep 0.1; done
+    pauses
     expect 'an edit made while it watched paused the run, naming the file' jq -e '.status == "paused" and (.pause.message | contains("uncommitted changes to `tests/watching.test.sh`"))' $R/state.json
-    kill -INT $(cat $R/driver.pid 2>/dev/null) 2>/dev/null || true; wait $DRIVER || true # it has exited, unless it never paused
-    pipeline resume $ID > $T/watch.log 2>&1 & DRIVER=$!
-    watched 3
+    rewatch 3
+    git -C $WT switch -q -c my-fix
+    pauses
+    expect 'as did switching the worktree to another branch, naming it' jq -e '.status == "paused" and (.pause.message | contains("on branch my-fix, not the run'"'"'s branch"))' $R/state.json
+    git -C $WT switch -q $BR
+    rewatch 4
     PID=$(cat $R/driver.pid)
     pipeline status $ID > $T/status.log
     expect 'status shows the background driver watching at steward' grep -qF "running at steward, driven by pid $PID" $T/status.log
@@ -545,6 +550,10 @@ case "${FAKE_MODE:-}" in
   cap)
     expect 'the cap paused the run at implement, six stage runs after the approval' paused_at implement
     expect 'saying why' jq -e '.pause.message | startswith("Hit the cap of 6 stage runs")' $R/state.json
+    git -C $WT switch -q --detach main
+    expect "a resume with the worktree off the run's branch was refused, saying how to go back" refused "switch $BR\`" pipeline resume $ID
+    expect 'leaving the run paused' paused_at implement
+    git -C $WT switch -q $BR
     # The human commits a test while the run waits: outside implement's paths, but theirs.
     echo true > $WT/tests/human.test.sh
     git -C $WT add -A && git -C $WT -c core.hooksPath=/dev/null commit -qm 'test: a case the human adds while paused'

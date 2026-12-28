@@ -681,6 +681,9 @@ async function recover(st: RunState, cfg: Config, note?: string) {
   // What the human changed since the stage was cut off can't be told from what its agents left, and some of it is undone.
   const copy = st.authorCommit || st.turnOpen ? copyRef(st) : undefined;
   if (copy) await g.saveCopy(st.dir, copy);
+  // A cut-off stage's agents may have switched it, and both branches below put that right.
+  const off = copy ? undefined : await offBranch(st);
+  if (off) throw new Error(off);
   if (st.authorCommit) {
     await g.attach(st.dir, st.branch);
     await g.resetHard(st.dir, st.authorCommit);
@@ -707,6 +710,13 @@ async function recover(st: RunState, cfg: Config, note?: string) {
   if (stage.author && head !== st.stageStart[stage.id]) {
     st.feedback = [...st.feedback, "The driver was interrupted during this stage, and your work so far is kept. Finish it if it isn't finished."];
   }
+}
+
+/** What to tell a human who left the worktree on another branch or commit. The next turn would move the run's branch there, dropping its commits. */
+async function offBranch(st: RunState): Promise<string | undefined> {
+  const at = (await g.git(st.dir, ['branch', '--show-current'])).trim();
+  if (at === st.branch) return;
+  return `The worktree is on ${at ? `branch ${at}` : 'a detached HEAD'}, not the run's branch. Go back with \`git -C ${st.dir} switch ${st.branch}\`, cherry-pick any commits you made there and want in the run, then resume.`;
 }
 
 /**
@@ -1012,6 +1022,8 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
     const pr = view.json;
     if (!pr) return readFailed(`\`gh pr view ${st.branch}\``, view.output);
     if (pr.state !== 'OPEN') return { kind: 'ended', message: `PR ${pr.state.toLowerCase()}: ${pr.url}` };
+    const off = await offBranch(st);
+    if (off) return { kind: 'pause', message: off };
     // No agent is at work here, so they're the human's, and the gate after a rebase would delete them.
     const edited = await g.uncommittedFiles(st.dir);
     if (edited.length) return { kind: 'pause', message: `The worktree has uncommitted changes to ${g.firstTen(ticked(edited))}, which the next rebase or visit could undo. Finish or remove them, then resume: what's there becomes your own commit on the PR.` };

@@ -272,6 +272,7 @@ Archiving isn't enough: asked for a workspace on that branch, Paradev restores t
 
 **Edit the worktree while the run is paused, if you like.** Your changes become their own commit when you resume, and the stage carries on after them.
 
+- **Stay on the run's branch.** `resume` is refused on any other, and tells you how to go back.
 - **The exception is a stage cut off partway,** by a driver error or a stopped driver. `resume` can't tell your changes from the agent's there, so it undoes what the stage may not keep, yours included.
 - **A rebase left stopped is aborted,** yours at a pause or an agent's when its turn ends. The branch goes back to where it was before that rebase.
 - In both cases it keeps a copy of what it undoes, and logs where, as `refs/superpipe/<run-id>/<time>`. `git restore --source=<that ref> -- <file>` brings a file back, and `git update-ref -d <that ref>` deletes the copy.
@@ -310,7 +311,7 @@ The run pauses when:
 
 - **Someone else pushes to the branch.** Bring their commits into the worktree, then resume.
 - **A rebase conflicts in a file git can't mark,** a binary file or one deleted on one side. Rebase it by hand and resume, and the driver pushes the result.
-- **You edit the worktree while it watches.** Finish, then resume: your changes become their own commit, pushed to the PR. If you stop the driver first, `resume` does the same without the pause.
+- **You edit the worktree while it watches.** Finish, then resume: your changes become their own commit, pushed to the PR. If you stop the driver first, `resume` does the same without the pause. Switching the worktree to another branch pauses it too, until you switch back.
 - **`gh` fails five times running,** or the PR stays open for `watchDays` days. Resuming watches as long again.
 
 An edit to a comment after a visit has seen it goes unseen.
