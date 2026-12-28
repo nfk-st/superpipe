@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The README's quick start in a temporary HOME: demo.sh, then a run on the project it makes. No Paradev, no network.
 set -euo pipefail
-. "$(dirname "$0")/lib.sh"; T=$(cd $T && pwd -P)
+. "$(dirname "$0")/lib.sh"
 export HOME=$T GIT_CONFIG_GLOBAL=$T/.gitconfig GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 D=$T/superpipe-demo REPO=$T/superpipe-demo/greeter
 export REPO PIPELINE_HOME=$D/home PIPELINE_CLAUDE_CONFIG=$T/claude.json PARADEV_BIN=$HERE/fake-paradev.mjs FAKE_ROOT=$T/root FAKE_MODE=demo FAKE_HOOKLESS=1 PIPELINE_STATE_GRACE_MS=0 PIPELINE_POLL_MS=200

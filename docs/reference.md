@@ -247,6 +247,8 @@ superpipe resume <id> --goto spec --note "AC-4 is wrong: totals exclude tax"
 superpipe steer <id> --to implement --note "the saved-reports row has no CSV button"
 ```
 
+`--repo` is the current folder unless you name one. A folder inside the repo, or a linked worktree of it, stands for the repo's main checkout.
+
 The run's branch is the slug unless `--branch` names one in the repo's own convention, such as `feature/WID-142-csv-export`. The driver pushes and opens the PR from it, so pick it at `start`: renaming a pushed branch on GitHub closes its open PR. `start` refuses one that's only a number, which `gh` would take for a PR, and the base branch itself.
 
 **`start` also refuses a branch that already exists, here or on origin.** The run would build on its commits and put them in the PR, without showing them to the reviewers. Resume that branch's run, or start on another `--branch`. To start over on the same branch, delete its workspace, then the branch:

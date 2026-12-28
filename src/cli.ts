@@ -271,7 +271,8 @@ async function bringBaseCurrent(repo: string, base: string) {
 async function start(o: { slug?: string; brief?: string; repo?: string; branch?: string }) {
   if (!o.slug || !o.brief) throw new Error(USAGE);
   if (!/^[a-z0-9][a-z0-9-]*$/.test(o.slug)) throw new Error('--slug must be lowercase letters, digits and dashes');
-  const repo = resolve(o.repo ?? '.');
+  // The agents key their trust to it, and Paradev its project.
+  const repo = await g.mainCheckout(resolve(o.repo ?? '.'));
   const cfg = await resolveConfig(repo);
   checkPrompts(cfg);
   warnSameModel(cfg);

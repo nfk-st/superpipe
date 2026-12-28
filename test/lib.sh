@@ -1,5 +1,5 @@
 # Sourced first by each shell test: a temporary home, the command, and the asserts.
-HERE=$(cd "$(dirname "$0")" && pwd); P=$(dirname "$HERE"); T=$(mktemp -d)
+HERE=$(cd "$(dirname "$0")" && pwd); P=$(dirname "$HERE"); T=$(cd "$(mktemp -d)" && pwd -P)
 export PIPELINE_HOME=$T/run
 REPO=$T/repo H=$PIPELINE_HOME
 # Through a symlink, as `npm link` installs it.

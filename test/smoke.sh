@@ -245,6 +245,13 @@ else # ship's origin doesn't exist until its first push has failed
   expect 'a base branch with unpushed commits is refused' start_refused "main has 1 commit(s) that aren't on origin/main" FAKE_CODEX_MODELS=$T/no-catalog.json
   expect "after only a warning, where Codex couldn't list its models" grep -qF "\`codex debug models\` failed, so the lineup's codex models and efforts aren't checked: " $T/refused.log
   expect 'a lineup Antigravity trusts, by a path that resolves to the repo, with a model and effort it lists, passes those checks' refused "main has 1 commit(s) that aren't on origin/main" using run-agy-ok start --slug demo --brief $T/brief.md --repo $REPO
+  if [ -z "${FAKE_MODE:-}" ]; then
+    git worktree add -q --detach $T/linked
+    from() { refused "main has 1 commit(s) that aren't on origin/main" pipeline start --slug demo --brief $T/brief.md --repo $1; }
+    expect "as does the repo from one of its folders, going by its main checkout's trust" from $REPO/src
+    expect 'or from a linked worktree' from $T/linked
+    git worktree remove $T/linked
+  fi
   git clone -q $T/origin.git $T/elsewhere
   if [ -n "$OS" ]; then # a living spec that only origin has, until start fast-forwards main
     mkdir -p $T/elsewhere/openspec/specs/x

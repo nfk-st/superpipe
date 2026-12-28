@@ -139,6 +139,15 @@ export const isAncestor = (dir: string, a: string, b: string) => gitTest(dir, ['
 /** Whether git ignores `path`, which needn't exist yet. A tracked file counts as not ignored. */
 export const isIgnored = (dir: string, path: string) => gitTest(dir, ['check-ignore', '-q', path]);
 
+/** The main checkout of the repo `dir` is in. `dir` can be one of its folders, or in a linked worktree. */
+export async function mainCheckout(dir: string) {
+  const topOf = async (d: string) => (await git(d, ['rev-parse', '--show-toplevel'])).trim();
+  const top = await topOf(dir);
+  const main = (await git(dir, ['worktree', 'list', '--porcelain'])).split('\n')[0].replace(/^worktree /, '');
+  // For a bare repo or a submodule, git lists its git folder here, which isn't a checkout.
+  return (await topOf(main).catch(() => top)) === main ? main : top;
+}
+
 export async function defaultBranch(dir: string) {
   try {
     return (await git(dir, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])).trim().replace(/^origin\//, '');
