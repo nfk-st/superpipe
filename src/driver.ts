@@ -1086,7 +1086,7 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
     }
     // Inline comments aren't in gh's PR JSON, and REST pages every list. The two comment lists take `since`, so a
     // long-lived PR re-reads only what changed since the last look; reviews have no such filter, but are few.
-    const since = watch.scannedAt ? ['-f', `since=${new Date(Date.parse(watch.scannedAt) - 60_000).toISOString()}`] : [];
+    const since = watch.scannedAt ? ['--method', 'GET', '-f', `since=${new Date(Date.parse(watch.scannedAt) - 60_000).toISOString()}`] : [];
     const lists = await Promise.all([
       ghJson(st, ['api', `repos/{owner}/{repo}/pulls/${pr.number}/reviews`, '--paginate', '--slurp']),
       ghJson(st, ['api', `repos/{owner}/{repo}/pulls/${pr.number}/comments`, '--paginate', '--slurp', ...since]),

@@ -5,7 +5,7 @@ HERE=$(cd "$(dirname "$0")" && pwd); P=$(dirname "$HERE"); T=$(cd "$(mktemp -d)"
 fails=0
 expect() { local what=$1; shift; if "$@"; then echo "ok   $what"; else echo "FAIL $what"; fails=$((fails + 1)); fi; }
 refused() { local why=$1; shift; ! "$@" > $T/refused.log 2>&1 && grep -qF -- "$why" $T/refused.log; }
-export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export HOME=$T GIT_CONFIG_GLOBAL=$T/.gitconfig GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 D=$T/superpipe-demo REPO=$T/superpipe-demo/greeter
 export REPO PIPELINE_HOME=$D/home PIPELINE_CLAUDE_CONFIG=$T/claude.json PARADEV_BIN=$HERE/fake-paradev.mjs FAKE_ROOT=$T/root FAKE_MODE=demo FAKE_NO_WAIT=1 PIPELINE_POLL_MS=200
 mkdir -p $T/bin $FAKE_ROOT && ln -s $P/bin/superpipe $T/bin/superpipe

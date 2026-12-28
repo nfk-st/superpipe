@@ -79,6 +79,8 @@ if (a[0] === 'pr' && a[1] === 'view') {
   pr({ state: 'MERGED' });
 }
 if (a[0] === 'api' && a[1] === 'user') say(JSON.stringify({ login: 'me' }));
+// As the real one: a field makes the call a POST unless --method says otherwise, and GitHub refuses that without a body.
+if (a[0] === 'api' && a.includes('-f') && a[a.indexOf('--method') + 1] !== 'GET') { process.stderr.write('gh: Invalid request. "body" wasn\'t supplied. (HTTP 422)\n'); process.exit(1); }
 if (a[0] === 'api' && a[3] === '--slurp') {
   // steward-comments: what's on the PR as of the last read, each from the read of the head (h) and its view (n) it
   // first appears. mallory has no role on the repo.
