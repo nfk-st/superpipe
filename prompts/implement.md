@@ -16,5 +16,3 @@ Make the tests pass by implementing the spec correctly. The tests are fixed. You
 - **Stay in scope.** No unrelated refactors, renames or reformatting. Don't add dependencies unless the spec allows it.
 - **If a test is wrong, send it back.** A test that contradicts the spec, or that no correct implementation could pass: `revert` to `tests`, naming the test, quoting the spec, and explaining the conflict.
 - **If the spec is wrong**, ambiguous, or can't be implemented as written in this codebase: `revert` to `spec` with specifics.
-
-If you're here because of a failed gate, context.md contains the driver's test or check output. Fix what it shows.

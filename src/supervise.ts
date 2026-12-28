@@ -1,18 +1,9 @@
 /**
- * Watches one agent until it writes a valid verdict, gives up, or dies.
- *
- * Two strategies, picked per agent:
- * - wait:    `paradev agents wait` (CLI after 1.37), for agents that report state
- *            through Paradev's hooks. Event-driven, and can see "waiting for input".
- * - polling: CLI 1.37, and any agent that reports no state (a custom row such as
- *            `exec opencode run`). `agents wait` only returns for those when the
- *            process exits, so a hang would sit out the stage timeout. Polls for the
- *            verdict file, checks `terminals list` for an exited process, and treats
- *            a screen that hasn't changed for stallSec as idle. Safe because
- *            Paradev's presets launch every agent with permission prompts bypassed,
- *            so a quiet screen is never a prompt.
- *
- * Either way the verdict file is the source of truth.
+ * Watches one agent until it writes a valid verdict, gives up, or dies. The verdict file is the source of truth.
+ * - byWait, for agents that report state through Paradev's hooks: `agents wait` also sees "waiting for input".
+ * - byPolling, for a CLI without `agents wait` (1.37), and for agents that report no state, such as a custom row that
+ *   runs `opencode`: `agents wait` only returns for those when the process exits, so a hang would sit out the stage
+ *   timeout. It can't tell a permission prompt from an idle screen, so it relies on the agent's row bypassing prompts.
  */
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -29,7 +20,6 @@ export interface SuperviseOpts {
   workspaceId: string;
   terminalId: string;
   label: string;
-  stage: string;
   /** The stages this agent may revert to. Any other target is an invalid verdict, so the agent gets to correct it. */
   targets: string[];
   verdictAbs: string;
@@ -49,7 +39,7 @@ export interface SuperviseOpts {
   onBlocked: () => Promise<void>;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Between looks at a polled agent, and before a failed `agents wait` is tried again. */
 const POLL_MS = Number(process.env.PIPELINE_POLL_MS ?? 5000);
 
@@ -83,28 +73,23 @@ const noAnswer = (r: AgentResult): AgentResult => (r.kind === 'fail' ? { ...r, f
 
 const filled = (s: unknown) => typeof s === 'string' && s.trim() !== '';
 
-export async function readVerdict(file: string, stage: string, targets: string[]):
-  Promise<{ kind: 'missing' } | { kind: 'invalid'; error: string } | { kind: 'ok'; verdict: Verdict; reasonFilled: boolean }> {
-  if (!existsSync(file)) return { kind: 'missing' };
+async function readVerdict(o: SuperviseOpts): Promise<{ kind: 'missing' } | { kind: 'invalid'; error: string } | { kind: 'verdict'; verdict: Verdict }> {
+  if (!existsSync(o.verdictAbs)) return { kind: 'missing' };
   let v: any;
-  try { v = JSON.parse(await readFile(file, 'utf8')); } catch (e) { return { kind: 'invalid', error: `not valid JSON (${(e as Error).message})` }; }
+  try { v = JSON.parse(await readFile(o.verdictAbs, 'utf8')); } catch (e) { return { kind: 'invalid', error: `not valid JSON (${(e as Error).message})` }; }
   // An advance's summary carries its substance; only a revert or a block needs a reason of its own.
   const reasonFilled = v?.verdict === 'advance' && !filled(v?.reason) && filled(v?.summary);
   if (reasonFilled) v.reason = v.summary;
   const errs: string[] = [];
-  if (v?.stage !== stage) errs.push(`"stage" must be "${stage}"`);
   if (!['advance', 'revert', 'blocked'].includes(v?.verdict)) errs.push('"verdict" must be advance, revert or blocked');
-  if (v?.verdict === 'revert' && !targets.includes(v?.target)) {
-    errs.push(targets.length ? `"target" must be one of ${targets.join(', ')} for a revert` : 'this stage has no stage to revert to; use "blocked" if you can\'t go on');
+  if (v?.verdict === 'revert' && !o.targets.includes(v?.target)) {
+    errs.push(o.targets.length ? `"target" must be one of ${o.targets.join(', ')} for a revert` : 'this stage has no stage to revert to; use "blocked" if you can\'t go on');
   }
   if (!filled(v?.summary)) errs.push('"summary" must be a non-empty string');
   if (!filled(v?.reason)) errs.push('"reason" must be a non-empty string');
-  return errs.length ? { kind: 'invalid', error: errs.join('; ') } : { kind: 'ok', verdict: v, reasonFilled };
-}
-
-async function accepted(o: SuperviseOpts, v: { verdict: Verdict; reasonFilled: boolean }): Promise<AgentResult> {
-  if (v.reasonFilled) await o.log(`${o.label}'s advance had no "reason"; using its summary`);
-  return { kind: 'verdict', verdict: v.verdict };
+  if (errs.length) return { kind: 'invalid', error: errs.join('; ') };
+  if (reasonFilled) await o.log(`${o.label}'s advance had no "reason"; using its summary`);
+  return { kind: 'verdict', verdict: v };
 }
 
 export async function supervise(o: SuperviseOpts): Promise<AgentResult> {
@@ -126,7 +111,7 @@ async function reportsState(o: SuperviseOpts): Promise<boolean> {
   }
 }
 
-const screenOf = (o: SuperviseOpts) => sup.terminalsRead(o.workspaceId, o.terminalId, 80).catch(() => '');
+const screenOf = (o: SuperviseOpts) => sup.terminalsRead(o.workspaceId, o.terminalId).catch(() => '');
 
 async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
   // With no state to tell the agent's time from the human's, an interactive agent gets both budgets at once.
@@ -137,8 +122,8 @@ async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
   for (let tick = 1; ; tick++) {
     await sleep(POLL_MS);
 
-    const v = await readVerdict(o.verdictAbs, o.stage, o.targets);
-    if (v.kind === 'ok') return accepted(o, v);
+    const v = await readVerdict(o);
+    if (v.kind === 'verdict') return v;
     if (v.kind === 'invalid' && !invalidNudged) {
       invalidNudged = true;
       await o.log(`invalid verdict (${v.error}); asking for a rewrite`);
@@ -157,11 +142,10 @@ async function byPolling(o: SuperviseOpts): Promise<AgentResult> {
     // `opencode run` exits when it's done, where a TUI stays open.
     if (tick % 3 === 0) {
       const sessions = await sup.terminalsList(o.workspaceId).catch(() => null);
-      const s = sessions?.find((x) => x.terminalId === o.terminalId);
-      if (sessions && (!s || s.exited)) {
-        const late = await readVerdict(o.verdictAbs, o.stage, o.targets);
-        if (late.kind === 'ok') return accepted(o, late);
-        return failFrom(o, ended(`exited${s ? ` with code ${s.exitCode}` : ''} without writing a verdict`), await screenOf(o));
+      if (sessions && !sessions.some((s) => s.terminalId === o.terminalId)) {
+        const late = await readVerdict(o);
+        if (late.kind === 'verdict') return late;
+        return failFrom(o, ended('exited without writing a verdict'), await screenOf(o));
       }
     }
 
@@ -195,7 +179,7 @@ async function waitForHuman(o: SuperviseOpts): Promise<AgentResult | undefined> 
   const until = Date.now() + o.humanWaitSec * 1000;
   for (let failures = 0; ;) {
     // Not `settled`, which returns at once while the agent is blocked.
-    const w = await sup.agentsWait(o.workspaceId, o.terminalId, { until: 'working', timeoutSec: (until - Date.now()) / 1000 });
+    const w = await sup.agentsWait(o.workspaceId, o.terminalId, 'working', (until - Date.now()) / 1000);
     if (w.ok || existsSync(o.verdictAbs)) return;
     // A second early, since agentsWait rounds its timeout down to whole seconds.
     if (Date.now() >= until - 1000) return { kind: 'fail', reason: `${o.label} waited for input for ${o.humanWaitSec}s with no answer` };
@@ -218,10 +202,10 @@ async function byWait(o: SuperviseOpts): Promise<AgentResult> {
     const sent = message === undefined ? undefined : await sup.terminalsSendAndWait(o.workspaceId, o.terminalId, message, remaining());
     message = undefined;
     // A send that failed may only mean the agent is slow to react, so wait on it as usual.
-    const w = sent?.ok ? sent : await sup.agentsWait(o.workspaceId, o.terminalId, { until: 'settled', timeoutSec: remaining() });
+    const w = sent?.ok ? sent : await sup.agentsWait(o.workspaceId, o.terminalId, 'settled', remaining());
 
-    const v = await readVerdict(o.verdictAbs, o.stage, o.targets);
-    if (v.kind === 'ok') return accepted(o, v);
+    const v = await readVerdict(o);
+    if (v.kind === 'verdict') return v;
     if (v.kind === 'invalid') {
       if (invalidNudged) return { kind: 'fail', reason: `${o.label} wrote an invalid verdict twice: ${v.error}` };
       invalidNudged = true;
@@ -244,7 +228,7 @@ async function byWait(o: SuperviseOpts): Promise<AgentResult> {
     flaky = 0;
 
     // An interactive agent that ends its turn is waiting for the human's reply, as much as one that's blocked.
-    if (w.state === 'blocked' || (o.interactive && w.state === 'idle')) {
+    if (w.state === 'blocked' || o.interactive) {
       if (!o.interactive) await o.onBlocked();
       const t0 = Date.now();
       const gaveUp = await waitForHuman(o);
@@ -253,11 +237,9 @@ async function byWait(o: SuperviseOpts): Promise<AgentResult> {
       continue;
     }
 
-    if (w.state === 'idle') {
-      if (nudged) return failFrom(o, 'ended its turn twice without writing a verdict', await screenOf(o));
-      nudged = true;
-      await o.log(`${o.label} went idle with no verdict; nudging`);
-      message = o.nudgeText;
-    }
+    if (nudged) return failFrom(o, 'ended its turn twice without writing a verdict', await screenOf(o));
+    nudged = true;
+    await o.log(`${o.label} went idle with no verdict; nudging`);
+    message = o.nudgeText;
   }
 }

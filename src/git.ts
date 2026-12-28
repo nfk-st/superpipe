@@ -2,18 +2,15 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join, resolve as resolvePath } from 'node:path';
+import { promisify } from 'node:util';
 
 /** `input` goes to its stdin. A list of files belongs there: thousands of names are more than a command line can hold. */
-export function git(dir: string, args: string[], env?: Record<string, string>, input = ''): Promise<string> {
-  return new Promise((resolve, reject) => {
-    // Fetch and commit start a detached auto-maintenance, whose repack deletes loose objects a rebase may be writing.
-    const child = execFile('git', ['-C', dir, '-c', 'maintenance.auto=false', ...args], { maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env } }, (err, stdout, stderr) => {
-      if (err) reject(new Error(`git ${args.join(' ')}: ${String(stderr || err.message).trim()}`));
-      else resolve(String(stdout));
-    });
-    // git can exit before it has read everything. Its exit status says why.
-    child.stdin!.on('error', () => undefined).end(input);
-  });
+export async function git(dir: string, args: string[], env?: Record<string, string>, input = ''): Promise<string> {
+  // Fetch and commit start a detached auto-maintenance, whose repack deletes loose objects a rebase may be writing.
+  const run = promisify(execFile)('git', ['-C', dir, '-c', 'maintenance.auto=false', ...args], { maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env } });
+  // git can exit before it has read everything. Its exit status says why.
+  run.child.stdin?.on('error', () => undefined).end(input);
+  return run.then((r) => r.stdout, (e) => { throw Object.assign(new Error(`git ${args.join(' ')}: ${(e.stderr || e.message).trim()}`), { code: e.code }); });
 }
 
 export const head = async (dir: string) => (await git(dir, ['rev-parse', 'HEAD'])).trim();
@@ -42,29 +39,25 @@ export async function isClean(dir: string) {
   return (await git(dir, ['status', '--porcelain', '--untracked-files=all'])).trim() === '';
 }
 
-/** Commits everything, or nothing when nothing is staged: an empty commit only clutters the PR. */
-export async function commitAll(dir: string, message: string): Promise<{ sha: string; committed: boolean }> {
+/** Commits everything, or nothing (false) when nothing is staged: an empty commit only clutters the PR. */
+export async function commitAll(dir: string, message: string): Promise<boolean> {
   await git(dir, ['add', '-A']);
   // Not `status`: it lists a dirty submodule with nothing staged, and the commit would then fail.
-  if (await gitTest(dir, ['diff', '--cached', '--quiet'])) return { sha: await head(dir), committed: false };
+  if (await gitTest(dir, ['diff', '--cached', '--quiet'])) return false;
   // No hooks at all: the driver runs the project's checks itself, and a hook failing or hanging here would
   // wedge the pipeline with no agent around to fix it. --no-verify alone still runs prepare-commit-msg.
   await git(dir, ['-c', 'core.hooksPath=/dev/null', 'commit', '-m', message]);
-  return { sha: await head(dir), committed: true };
+  return true;
 }
 
 /** Makes `paths` match `source` in the index and worktree, deleting those it lacks. Literal: `[id].vue` isn't a glob. */
 export const restorePaths = (dir: string, source: string, paths: string[]) =>
   git(dir, ['--literal-pathspecs', 'restore', `--source=${source}`, '--staged', '--worktree', '--pathspec-from-file=-', '--pathspec-file-nul'], {}, paths.join('\0'));
 
-export const conflicted = async (dir: string) => (await git(dir, ['diff', '--name-only', '--diff-filter=U', '-z'])).split('\0').filter(Boolean);
-
 /** Whether a rebase is stopped in this worktree, whoever started it. */
 export async function rebasing(dir: string) {
-  for (const d of ['rebase-merge', 'rebase-apply']) {
-    if (existsSync(resolvePath(dir, (await git(dir, ['rev-parse', '--git-path', d])).trim()))) return true;
-  }
-  return false;
+  const dirs = await git(dir, ['rev-parse', '--git-path', 'rebase-merge', '--git-path', 'rebase-apply']);
+  return dirs.trim().split('\n').some((d) => existsSync(resolvePath(dir, d)));
 }
 
 /**
@@ -77,13 +70,12 @@ async function rebaseStep(dir: string, args: string[]): Promise<{ error?: string
     await git(dir, ['-c', 'core.hooksPath=/dev/null', 'rebase', ...args], { GIT_EDITOR: 'true' });
     return { conflicts: [] };
   } catch (e) {
-    const conflicts = await conflicted(dir);
+    const conflicts = (await git(dir, ['diff', '--name-only', '--diff-filter=U', '-z'])).split('\0').filter(Boolean);
     if (!conflicts.length) await git(dir, ['rebase', '--abort']).catch(() => undefined);
     return { error: (e as Error).message, conflicts };
   }
 }
 
-/** Replays the commits after `upstream` onto `onto`. */
 export const rebaseOnto = (dir: string, onto: string, upstream: string) => rebaseStep(dir, ['--onto', onto, upstream]);
 
 export const rebaseContinue = (dir: string) => rebaseStep(dir, ['--continue']);
@@ -118,16 +110,8 @@ export async function restoreStop(dir: string, before: Map<string, string>, keep
   return paths;
 }
 
-/** A git command whose exit status is the answer: 0 is yes, 1 is no. `git()` would treat 1 as a failure. */
-function gitTest(dir: string, args: string[]): Promise<boolean> {
-  return new Promise((resolve, reject) => {
-    execFile('git', ['-C', dir, ...args], (err, _stdout, stderr) => {
-      if (!err) resolve(true);
-      else if ((err as { code?: unknown }).code === 1) resolve(false);
-      else reject(new Error(`git ${args.join(' ')}: ${String(stderr || err.message).trim()}`));
-    });
-  });
-}
+/** A git command whose exit status is the answer: 0 is yes, 1 is no. */
+const gitTest = (dir: string, args: string[]) => git(dir, args).then(() => true, (e) => { if (e.code === 1) return false; throw e; });
 
 /** Whether `a` is `b` or an ancestor of it. A commit this repo doesn't have is neither. */
 export const isAncestor = (dir: string, a: string, b: string) => gitTest(dir, ['merge-base', '--is-ancestor', a, b]).catch(() => false);

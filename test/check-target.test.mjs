@@ -15,5 +15,5 @@ test('to an approval itself, where the run waits', () => { jump('tests', 'approv
 test('ahead with no approval in between', () => jump('tests', 'implement'));
 test('back, across approvals or not, and to the same stage', () => { jump('ship', 'spec'); jump('implement', 'tests'); jump('tests', 'tests'); });
 test('nowhere the template lacks, --approve or not', () => {
-  for (const to of ['nowhere', '']) assert.throws(() => jump('tests', to, true), /^Error: --goto must be one of spec, approve-spec, /);
+  for (const to of ['nowhere', '']) for (const approve of [true, false]) assert.throws(() => jump('tests', to, approve), /^Error: --goto must be one of spec, approve-spec, /);
 });

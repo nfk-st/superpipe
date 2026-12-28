@@ -16,5 +16,5 @@ superpipe's first driver ran a fixed list of five stages, with approvals configu
 - When the run goes back, later stages' work stays in the tree. The earlier stage's author sees it and must account for it, and is told the stage ran before.
 - A branch carries one commit per visit to a stage, rather than one per stage.
 - The red gate can't assume implement hasn't run yet, since its code survives a revert to tests. So it holds only until the branch has code, then hands the suite's result to the tests reviewers.
-- Runs saved by the first driver can't be resumed, and `gates` is refused with a message naming the stages that replace it.
+- Runs saved by the first driver can't be resumed, and `gates` is refused as an unknown key.
 - The OpenSpec preset's checks are keyed by stage id, so a template that renames `spec` or `implement` loses them.

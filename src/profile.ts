@@ -1,33 +1,24 @@
-/**
- * Getting a profile right and sharing it: build has the operator's agent write one, check runs it the way a run would,
- * export prints the one superpipe would use for a repo, and import saves one into the operator's own folder.
- */
-import { spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import picomatch from 'picomatch';
-import { checkProfileKeys, CMD, findProfile, isObject, operatorConfig, PERSONAL_REPOS, profileTarget, readJson, remoteKey, remoteSlug, resolveConfig, SUPERPIPE_HOME } from './config.ts';
+import { checkProfileKeys, CMD, findProfile, isObject, operatorConfig, originOf, PERSONAL_REPOS, profileTarget, readJson, remoteKey, remoteSlug, resolveConfig, ROOT, SUPERPIPE_HOME } from './config.ts';
 import * as g from './git.ts';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CHECKS = join(SUPERPIPE_HOME, 'checks');
 
 const readIfExists = (file: string) => (existsSync(file) ? readFile(file, 'utf8') : Promise.resolve(undefined));
 
 /** The operator's agent writes or revises the repo's profile with the operator at the keyboard, then the profile is checked. */
 export async function buildProfile(repo: string) {
-  const origin = (await g.git(repo, ['remote', 'get-url', 'origin']).catch((e: Error) => {
-    throw new Error(`A profile is matched by the repo's origin remote, and ${repo} has none: ${e.message}`);
-  })).trim();
+  const origin = await originOf(repo);
   const target = await profileTarget(origin);
-  const current = await findProfile(repo).catch(() => undefined);
   const lastCheck = join(CHECKS, `${remoteSlug(origin)}.log`);
   const prompt = [
     `Write the profile to: ${target}`,
     `superpipe's reference, whose "Profiles" section documents every field: ${join(ROOT, 'docs', 'reference.md')}`,
-    ...(current ? [`Start from the current profile: ${current.file}`] : []),
+    ...(existsSync(target) ? [`Start from the current profile: ${target}`] : []),
     ...(existsSync(lastCheck) ? [`The last \`${CMD} profile check\` failed. Its log: ${lastCheck}`] : []),
     '',
     await readFile(join(ROOT, 'prompts', 'profile.md'), 'utf8'),
@@ -37,12 +28,9 @@ export async function buildProfile(repo: string) {
   const before = await readIfExists(target);
   const agent = (await operatorConfig()).profileAgent ?? 'claude';
   if (typeof agent !== 'string') throw new Error(`profileAgent must name a command, such as "codex", and it's ${JSON.stringify(agent)}.`);
-  await new Promise<void>((resolve, reject) => {
-    // No --add-dir for the profile folder: it opens Claude Code on a trust prompt of its own. Claude asks once, when it writes, and so does Codex.
-    const child = spawn(agent, [prompt], { cwd: repo, stdio: 'inherit' });
-    child.on('error', (e) => reject(new Error(`Couldn't start ${agent}: ${e.message}. Building a profile needs ${agent} on your PATH.`)));
-    child.on('close', () => resolve());
-  });
+  // No --add-dir for the profile folder: it opens Claude Code on a trust prompt of its own. Claude asks once, when it writes, and so does Codex.
+  const { error } = spawnSync(agent, [prompt], { cwd: repo, stdio: 'inherit' });
+  if (error) throw new Error(`Couldn't start ${agent}: ${error.message}. Building a profile needs ${agent} on your PATH.`);
 
   const after = await readIfExists(target);
   if (after === undefined || after === before) throw new Error(`${agent} didn't write or change ${target}. To check it as it is, run \`${CMD} profile check\`.`);
@@ -75,11 +63,8 @@ export async function importProfile(file: string) {
   if (runs.length) console.log(`It will run these shell commands, at profile check or in a run. Import only one you trust:\n${runs.map((c) => `  ${c}`).join('\n')}`);
 }
 
-/** Also clears what a check killed mid-run leaves: a registered worktree, a bare folder, or a registration whose folder is gone. */
-async function clearWorktree(repo: string, dir: string) {
-  if (existsSync(dir)) await g.git(repo, ['worktree', 'remove', '--force', dir]).catch(() => rm(dir, { recursive: true, force: true }));
-  await g.git(repo, ['worktree', 'prune']);
-}
+/** Not `git worktree prune`, which also drops the operator's own worktrees whose folder is away. Forced twice, as one killed while git was adding it stays locked. */
+const clearWorktree = (repo: string, dir: string) => g.git(repo, ['worktree', 'remove', '--force', '--force', dir]).catch(() => rm(dir, { recursive: true, force: true }));
 
 /**
  * Runs the profile's setup, test and checks in a fresh worktree of the base branch, as a run would.
@@ -87,17 +72,16 @@ async function clearWorktree(repo: string, dir: string) {
  */
 export async function checkProfile(repo: string) {
   const cfg = await resolveConfig(repo);
-  const dir = join(CHECKS, remoteSlug(await g.git(repo, ['remote', 'get-url', 'origin'])));
+  const dir = join(CHECKS, remoteSlug(await originOf(repo)));
   const logFile = `${dir}.log`;
-  const base = cfg.ship?.baseBranch ?? (await g.defaultBranch(repo));
+  const base = cfg.ship.baseBranch ?? (await g.defaultBranch(repo));
   // A run forks from origin's base, which start fast-forwards the local one to.
   const ref = await g.git(repo, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}`]).then(() => `origin/${base}`, () => base);
   console.log(`Profile ${cfg.profile}`);
   console.log("Not covered: a re-run of a failing test command, stages.<stage>.checks, and the repo's own Paradev setup script.");
-  await mkdir(CHECKS, { recursive: true });
   await rm(logFile, { force: true });
   await clearWorktree(repo, dir);
-  await g.git(repo, ['worktree', 'add', '--detach', dir, ref]);
+  await g.git(repo, ['worktree', 'add', '--force', '--force', '--detach', dir, ref]);
   try {
     console.log(`Worktree ${dir} at ${ref} (${(await g.head(dir)).slice(0, 8)})`);
     // A run's {base} is where it forked, and its work sits on top. Here the base's own last commit stands in for that work.

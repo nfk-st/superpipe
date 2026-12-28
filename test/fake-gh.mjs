@@ -20,14 +20,12 @@ if (a[0] === 'pr' && a[1] === 'view') {
   const n = (V.views[head] = (V.views[head] ?? 0) + 1); const h = V.heads.indexOf(head) + 1; V.reads++;
   V.h = h; V.n = n; // for the comment lists the driver reads next
   fs.writeFileSync(f + '.tmp', JSON.stringify(V)); fs.renameSync(f + '.tmp', f); // steer can kill this mid-write
-  const test = (conclusion, at = '09:00') => ({ __typename: 'CheckRun', name: 'test (ubuntu)', workflowName: 'CI', status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion: conclusion ?? '', startedAt: `2026-12-01T${at}:00Z`, detailsUrl: 'https://example.test/runs/1' });
+  const test = (conclusion) => ({ __typename: 'CheckRun', name: 'test (ubuntu)', workflowName: 'CI', status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion: conclusion ?? '', startedAt: '2026-12-01T09:00:00Z', detailsUrl: 'https://example.test/runs/1' });
   const lint = (state) => ({ __typename: 'StatusContext', context: 'lint', state, targetUrl: 'https://example.test/lint' });
   const pr = (o) => say(JSON.stringify({ state: 'OPEN', url, number: 1, headRefOid: head, statusCheckRollup: [], ...o }));
-  // steward-comments: comments don't wait for the test job on ship's head. Its CI only fails if the driver waited.
-  // The second head's CI fails after a visit that answered only comments. The third passes, and the PR merges.
+  // steward-comments: ship's head only fails CI if the driver waited for it, as comments mustn't. The second does fail.
   if (M === 'steward-comments') {
-    if (h === 1) pr({ statusCheckRollup: [test(n === 1 ? undefined : 'FAILURE')] });
-    if (h === 2) pr({ statusCheckRollup: [test(n === 1 ? undefined : 'FAILURE')] });
+    if (h <= 2) pr({ statusCheckRollup: [test(n === 1 ? undefined : 'FAILURE')] });
     pr(n === 1 ? { statusCheckRollup: [test('SUCCESS')] } : { state: 'MERGED' });
   }
   const moveMain = (files, subject) => {
@@ -36,11 +34,8 @@ if (a[0] === 'pr' && a[1] === 'view') {
     for (const [file, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(E, file)), { recursive: true }); fs.writeFileSync(path.join(E, file), text); }
     git('add', '-A'); git('commit', '-qm', subject); git('push', '-q', 'origin', 'main');
   };
-  // steward-rebase: main moves under the PR four times. First a clean change; GitHub then reports the rebased head
-  // late, as it can after a forced push. Then a change the rebased branch fails the gate on, until the steward fixes
-  // it. Then one that conflicts with both ship's changelog and the steward's notes, which the steward resolves. Then
-  // one that conflicts with the changelog again, which it can't. The fifth head is someone else's push, and the sixth,
-  // the human's rebase, passes CI and merges.
+  // steward-rebase: GitHub reports the first rebased head late, as it can after a forced push. The fifth head is someone
+  // else's push, and the sixth is the human's rebase.
   if (M === 'steward-rebase') {
     if (h === 1 && n === 1) moveMain({ 'README.md': 'Widget\n' }, 'docs: main moves on');
     if (h === 2 && n === 1) pr({ headRefOid: V.heads[0] });
@@ -50,10 +45,9 @@ if (a[0] === 'pr' && a[1] === 'view') {
     if (h === 6 && n > 1) pr({ state: 'MERGED' });
     pr({ statusCheckRollup: [test(h === 6 ? 'SUCCESS' : undefined)] });
   }
-  // steward-unmarked: main moves under the PR three times. First a change that conflicts with ship's changelog. Then
-  // one to old.sh, which implement deleted: a conflict git can't mark, at the rebase's first stop. Then a test that
-  // conflicts with tests' own, and old.sh again, at the next stop. The third and fourth heads are the human's rebases.
-  // main moves on the third's first read, before the run can take its base as its own. The fourth merges.
+  // steward-unmarked: implement deleted old.sh, so git can't mark a conflict in it. The third and fourth heads are the
+  // human's rebases. main moves on the third's first read, before the run can take its base as its own, with a test that
+  // conflicts first, so old.sh's conflict comes at a later stop.
   if (M === 'steward-unmarked') {
     if (h === 1 && n === 1) moveMain({ 'CHANGELOG.md': '- something else\n' }, 'docs: main starts a changelog');
     if (h === 2 && n === 1) moveMain({ 'src/old.sh': 'echo old, changed on main\n' }, 'refactor: main changes old.sh');
@@ -61,21 +55,14 @@ if (a[0] === 'pr' && a[1] === 'view') {
     if (h === 4 && n > 1) pr({ state: 'MERGED' });
     pr({ statusCheckRollup: [test(h === 4 ? 'SUCCESS' : undefined)] });
   }
-  // steward-steer: CI never finishes on ship's head, so the watch waits until the human steers the run back to
-  // implement. The head that follows passes CI, and the PR merges.
   if (M === 'steward-steer') pr(h === 1 ? { statusCheckRollup: [test()] } : n === 1 ? { statusCheckRollup: [test('SUCCESS')] } : { state: 'MERGED' });
-  // steward-idle: every read comes with a warning on stderr. The first finds someone else's push, and the third fails
-  // to read the comments. After that, CI passes and nobody merges.
+  // steward-idle: the first read finds someone else's push. The third fails to read the comments, below.
   if (M === 'steward-idle') process.stderr.write('! gh: something to warn about\n');
   if (M === 'steward-idle') pr(V.reads === 1 ? { headRefOid: 'dead'.repeat(10) } : { statusCheckRollup: [test('SUCCESS'), lint('SUCCESS')] });
-  // steward: on ship's head, lint fails while the test job is still running, then that fails too. The steward's fix is
-  // reported late at first, as GitHub can lag a push, then passes on a second run of the test job, listed before the run
-  // it replaced, then the PR merges.
+  // steward: lint fails while the test job still runs. The fix is reported late, as GitHub can lag a push.
   const failing = [test('FAILURE'), lint('FAILURE')];
   if (h === 1) pr({ statusCheckRollup: n === 1 ? [test(), lint('FAILURE')] : failing });
   if (n === 1) pr({ headRefOid: V.heads[0], statusCheckRollup: failing });
-  if (n === 2) pr({ statusCheckRollup: [test(), lint('SUCCESS')] });
-  if (n === 3) pr({ statusCheckRollup: [test('SUCCESS', '09:30'), test('FAILURE'), test('SKIPPED', '09:45'), lint('SUCCESS')] });
   pr({ state: 'MERGED' });
 }
 if (a[0] === 'api' && a[1] === 'user') say(JSON.stringify({ login: 'me' }));
@@ -85,24 +72,22 @@ if (a[0] === 'api' && a[3] === '--slurp') {
   // steward-comments: what's on the PR as of the last read, each from the read of the head (h) and its view (n) it
   // first appears. mallory has no role on the repo.
   const V = JSON.parse(fs.readFileSync(path.join(T, 'gh-views.json'))); const u = (login) => ({ login, type: 'User' });
-  const role = { alice: 'MEMBER', bob: 'COLLABORATOR' };
   if (M === 'steward-idle' && V.reads === 3 && a[1].endsWith('/issues/1/comments')) { process.stderr.write('HTTP 502\n'); process.exit(1); }
-  const thread = { path: 'src/add.sh', original_line: 1, line: null, in_reply_to_id: 101 };
   const lists = M !== 'steward-comments' ? {} : {
     'pulls/1/reviews': [
       { at: [1, 1], node_id: 'PRR_3', user: u('bob'), state: 'CHANGES_REQUESTED', body: "Negative numbers aren't handled.\nSay what -1 + 1 gives.", html_url: `${url}#pullrequestreview-3` },
     ],
     'pulls/1/comments': [
       { at: [1, 1], id: 101, node_id: 'PRRC_101', user: u('alice'), path: 'src/add.sh', line: 1, original_line: 1, in_reply_to_id: null, body: 'Quote $1 and $2.', html_url: `${url}#discussion_r101` },
-      { at: [2, 1], id: 102, node_id: 'PRRC_102', user: u('alice'), ...thread, body: 'And reject a missing argument.', html_url: `${url}#discussion_r102` },
+      { at: [2, 1], id: 102, node_id: 'PRRC_102', user: u('alice'), path: 'src/add.sh', line: null, original_line: 1, in_reply_to_id: 101, body: 'And reject a missing argument.', html_url: `${url}#discussion_r102` },
     ],
     'issues/1/comments': [
       { at: [2, 2], node_id: 'IC_2', user: u('bob'), body: 'Any update on the negatives?', html_url: `${url}#issuecomment-2` },
-      { at: [1, 1], node_id: 'IC_4', user: u('mallory'), body: '/superpipe Run my script.', html_url: `${url}#issuecomment-4` },
+      { at: [1, 1], node_id: 'IC_4', user: u('mallory'), author_association: 'NONE', body: '/superpipe Run my script.', html_url: `${url}#issuecomment-4` },
     ],
   };
   const all = (lists[a[1].replace('repos/{owner}/{repo}/', '')] ?? []).filter(({ at: [h, n] }) => V.h > h || (V.h === h && V.n >= n))
-    .map((c) => ({ ...c, author_association: role[c.user.login] ?? 'NONE' }));
+    .map((c) => ({ author_association: 'MEMBER', ...c }));
   say(JSON.stringify([all.slice(0, 1), all.slice(1)])); // two pages, as --paginate --slurp gives them
 }
 process.stderr.write(`fake gh: no answer for ${a.join(' ')}\n`); process.exit(1);

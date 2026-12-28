@@ -1,19 +1,11 @@
 /**
  * Thin wrapper over the `paradev` CLI (beta). Every command that takes --local gets it: several default to the cloud
  * when the account has cloud workspaces.
- * Shapes below are from the CLI reference docs as of Oct 2026; the ones marked VERIFY weren't documented precisely and
- * are read defensively.
  */
 import { execFile } from 'node:child_process';
 import type { AgentSpec } from './types.ts';
 
 export const BIN = process.env.PARADEV_BIN ?? 'paradev';
-
-export class ParadevError extends Error {
-  constructor(args: string[], code: number, stderr: string) {
-    super(`${BIN} ${args.join(' ')} exited ${code}: ${stderr.trim().slice(0, 500)}`);
-  }
-}
 
 interface Raw { code: number; stdout: string; stderr: string }
 
@@ -26,25 +18,20 @@ function call(args: string[], timeoutMs = 120_000): Promise<Raw> {
   });
 }
 
-async function json<T>(args: string[], timeoutMs?: number): Promise<T> {
-  const full = [...args, '--json'];
-  const r = await call(full, timeoutMs);
-  if (r.code !== 0) throw new ParadevError(full, r.code, r.stderr);
-  return JSON.parse(r.stdout) as T;
-}
-
 async function plain(args: string[]): Promise<string> {
   const r = await call(args);
-  if (r.code !== 0) throw new ParadevError(args, r.code, r.stderr);
-  return r.stdout.trim();
+  if (r.code !== 0) throw new Error(`${BIN} ${args.join(' ')} exited ${r.code}: ${r.stderr.trim().slice(0, 500)}`);
+  return r.stdout;
 }
 
-export async function projectsList(): Promise<Array<{ id: string; name: string; repoPath?: string; path?: string }>> {
+const json = async <T>(args: string[]) => JSON.parse(await plain([...args, '--json'])) as T;
+
+export async function projectsList(): Promise<Array<{ id: string; path: string }>> {
   return json(['projects', 'list', '--local']);
 }
 
 /** The agents this machine's Paradev can launch: a preset's row, or a custom one by its UUID. `args` may hold secrets. */
-export async function agentsList(): Promise<Array<{ id: string; presetId: string; label: string; command: string; args?: string[] }>> {
+export async function agentsList(): Promise<Array<{ id: string; presetId: string; label: string; command: string; args: string[] }>> {
   return json(['agents', 'list', '--local']);
 }
 
@@ -60,13 +47,12 @@ export async function projectsCreate(o: { name: string; path: string }): Promise
 export async function workspaceCreate(o: {
   projectId: string; name: string; branch: string; baseBranch: string;
 }): Promise<{ id: string; alreadyExists: boolean }> {
-  // VERIFY: assumed to mirror the SDK's WorkspaceCreateResult ({ workspace, alreadyExists }).
   const r = await json<any>([
     'workspaces', 'create', '--local',
     '--project', o.projectId, '--name', o.name,
     '--branch', o.branch, '--base-branch', o.baseBranch, '--skip-branch-prefix',
   ]);
-  const id = r?.workspace?.id ?? r?.id;
+  const id = r?.workspace?.id;
   if (!id) throw new Error(`Couldn't find a workspace id in: ${JSON.stringify(r).slice(0, 300)}`);
   return { id, alreadyExists: Boolean(r?.alreadyExists) };
 }
@@ -89,7 +75,7 @@ export async function agentsCreate(o: AgentSpec & { workspaceId: string; prompt:
   const args = ['agents', 'create', '--local', '--workspace', o.workspaceId, '--agent', o.agent, '--prompt', o.prompt];
   if (o.model) args.push('--model', o.model);
   if (o.effort) args.push('--effort', o.effort);
-  const r = await json<{ kind: 'terminal' | 'chat'; sessionId: string; label: string }>(args);
+  const r = await json<{ kind: 'terminal' | 'chat'; sessionId: string }>(args);
   if (r.kind !== 'chat') return r;
   // From Paradev 2.0.17, `agents create` opens a chat when the account's chat setting is on, and no flag overrides it.
   const closed = await plain(['sessions', 'close', '--local', '--workspace', o.workspaceId, '--session', r.sessionId]).then(() => true, () => false);
@@ -113,10 +99,8 @@ async function waited(args: string[], until: string, timeoutSec: number): Promis
  * so callers must check the state. Exits non-zero on timeout and when the agent exits;
  * `ok: false` covers both, use agentsExplain to tell them apart.
  */
-export async function agentsWait(workspaceId: string, terminalId: string, o: {
-  until?: 'settled' | 'idle' | 'blocked' | 'working'; timeoutSec: number;
-}): Promise<Waited> {
-  return waited(['agents', 'wait', '--local', '--workspace', workspaceId, '--terminal', terminalId], o.until ?? 'settled', o.timeoutSec);
+export async function agentsWait(workspaceId: string, terminalId: string, until: 'settled' | 'working', timeoutSec: number): Promise<Waited> {
+  return waited(['agents', 'wait', '--local', '--workspace', workspaceId, '--terminal', terminalId], until, timeoutSec);
 }
 
 /**
@@ -130,23 +114,19 @@ export async function terminalsSendAndWait(workspaceId: string, terminalId: stri
 
 export async function agentsExplain(workspaceId: string, terminalId: string) {
   return json<{
-    state: AgentState | 'exited' | 'none'; because: string; details: string[];
+    state: AgentState | 'exited' | 'none'; because: string;
   }>(['agents', 'explain', '--local', '--workspace', workspaceId, '--terminal', terminalId]);
 }
 
-export interface TerminalSession {
-  terminalId: string; exited: boolean; exitCode: number; title: string | null;
+/** Only live terminals: one whose program has exited isn't listed. */
+export async function terminalsList(workspaceId: string) {
+  return (await json<{ sessions: Array<{ terminalId: string }> }>(['terminals', 'list', '--local', '--workspace', workspaceId])).sessions;
 }
 
-export async function terminalsList(workspaceId: string): Promise<TerminalSession[]> {
-  const r = await json<{ sessions: TerminalSession[] }>(['terminals', 'list', '--local', '--workspace', workspaceId]);
-  return r.sessions ?? [];
-}
-
-export async function terminalsRead(workspaceId: string, terminalId: string, maxLines = 80): Promise<string> {
+export async function terminalsRead(workspaceId: string, terminalId: string): Promise<string> {
   const r = await json<{ text: string }>(['terminals', 'read', '--local', '--workspace', workspaceId,
-    '--terminal', terminalId, '--max-lines', String(maxLines)]);
-  return r.text ?? '';
+    '--terminal', terminalId, '--max-lines', '80']);
+  return r.text;
 }
 
 let waitSupported: boolean | undefined;
@@ -168,11 +148,8 @@ export async function terminalsClose(workspaceId: string, terminalId: string) {
 }
 
 /** Best effort: a failed notification must never break the run. */
-export async function notify(title: string, body: string, target?: { workspaceId: string; terminalId?: string }) {
-  const args = ['notifications', 'show', title, '--body', body, '--sound'];
-  if (target) {
-    args.push('--workspace', target.workspaceId);
-    if (target.terminalId) args.push('--terminal', target.terminalId);
-  }
+export async function notify(title: string, body: string, target: { workspaceId: string; terminalId?: string }) {
+  const args = ['notifications', 'show', title, '--body', body, '--sound', '--workspace', target.workspaceId];
+  if (target.terminalId) args.push('--terminal', target.terminalId);
   await call(args).catch(() => undefined);
 }

@@ -36,11 +36,7 @@ export interface StageConfig {
   approveRevert?: boolean;
   /** Push the branch and open the PR once this stage advances. */
   pr?: boolean;
-  /**
-   * The last stage only. Watches the run's PR: each time CI fails on the head the run pushed, someone else with a role
-   * on the repo comments or the human starts a comment with /superpipe, or a rebase onto the moved base conflicts or
-   * fails the gate, is one visit, whose work the driver pushes. The run ends when the PR merges or closes.
-   */
+  /** The last stage only. Watches the run's PR until it merges or closes: each event on it is one visit, whose work the driver pushes. */
   watch?: 'pr';
   /** The four keys a profile may set: facts about the repo, not the operator's lineup or the template's shape. */
   extraWritable?: string[];
@@ -52,14 +48,10 @@ export interface StageConfig {
 }
 
 export interface Config {
-  /** The template's name: the operator's own in `<home>/templates`, else one shipped in `templates/`. */
-  template: string;
   /** The spec format. A profile's preset is merged between the operator's config and the profile. Default markdown. */
   preset?: 'markdown' | 'openspec';
   /** The profile file this config was resolved from. */
   profile?: string;
-  /** The CLI that `profile` starts to write a profile, with the prompt as its one argument. Read from the operator's config only. Default claude. */
-  profileAgent?: string;
   /** Each: `{base}` stands for the commit the run forked from. */
   commands: {
     /** Exit 0 = pass. Run by the driver, never trusted from an agent's claim. */
@@ -108,7 +100,7 @@ export interface Config {
   instructions?: string;
   /** False turns every red gate off, for pure refactors. Default true. */
   testsMustFailBeforeImplement?: boolean;
-  ship?: {
+  ship: {
     /** Push and open a PR at the stage marked `pr`. Default true. False also drops the watch stage, which would have no PR. */
     push?: boolean;
     draftPr?: boolean;
@@ -169,8 +161,8 @@ export interface RunState {
   turnOpen?: boolean;
   /** This visit's author advanced, with its work at `commit`, so a resume that finds nothing new goes straight to the checks and reviewers. */
   authored?: { commit: string; summary: string };
-  /** Why the run went back. Shown at every stage from `target` on, until `from` advances again. */
-  revisit?: { target: string; from: string; reasons: string[] };
+  /** Why the run went back. Shown at every stage until `from` advances again. */
+  revisit?: { from: string; reasons: string[] };
   /** HEAD when each stage was last entered. Each visit's work is squashed onto it. */
   stageStart: Record<string, string>;
   /** Delivered to the next agent launched for the current stage, then cleared on advance. */
@@ -192,12 +184,11 @@ export interface RunState {
    *   left conflicted.
    */
   watch?: { since: string; visiting?: { ci?: string }; visited?: string; seen?: string[]; scannedAt?: string; rebasedFrom?: string; rebasing?: { onto: string; from: string; files: string[] } };
-  /** The deny rules the driver added to the worktree's Claude Code settings, and whether it created the file, so it takes back only its own. */
-  claudeDeny?: { added: string[]; created: boolean };
+  /** The deny rules the driver added to the worktree's Claude Code settings, so it takes back only its own. */
+  claudeDeny?: { added: string[] };
 }
 
 export interface Verdict {
-  stage: string;
   verdict: 'advance' | 'revert' | 'blocked';
   target?: string;
   summary: string;

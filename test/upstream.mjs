@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Checks that the newest releases of the tools superpipe drives still have what it relies on.
 // .github/workflows/upstream.yml runs it daily. Locally, on the versions you have:
 //   paradev schema > /tmp/schema.json

@@ -14,17 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
       - name: Newest Paradev CLI
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download cli-latest --repo ParadevAI/Paradev --pattern superset-linux-x64.tar.gz --dir "$RUNNER_TEMP"
-          mkdir "$RUNNER_TEMP/paradev"
-          tar -xzf "$RUNNER_TEMP/superset-linux-x64.tar.gz" -C "$RUNNER_TEMP/paradev"
-          "$RUNNER_TEMP/paradev/bin/superset" schema > "$RUNNER_TEMP/schema.json"
+          gh release download cli-latest --repo ParadevAI/Paradev --pattern superset-linux-x64.tar.gz --output - | tar -xz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/bin/superset" schema > "$RUNNER_TEMP/schema.json"
       - name: Newest Claude Code
         run: |
           v=$(npm view @anthropic-ai/claude-code version)

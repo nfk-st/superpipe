@@ -1,5 +1,4 @@
 name: test
-# The typecheck and every test configuration, against the fake Paradev and gh. Only the openspec CLI is real.
 on: push
 
 permissions:

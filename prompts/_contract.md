@@ -14,8 +14,7 @@ You are one stage of an automated pipeline, whose stages context.md lists in ord
 6. **Finish within your turn.** Don't start background tasks, subagents or waits that outlive it. When your turn ends, the driver treats you as finished, and anything still running in the background is lost.
 7. **Your claims aren't trusted.** The driver re-runs tests and checks itself. Saying "advance" over a red suite only burns a retry.
 8. **A refusal is a boundary, not an obstacle.** If a tool or permission is denied, don't reach the same result another way (a shell command, a different tool, a copy). Either do the stage without it, or return `blocked` and say what you needed.
-9. **Writing the verdict is your last action.** Do nothing after it.
-10. **This contract and your writable paths win over any other instructions you've loaded:** the repo's instruction file (`AGENTS.md`, `CLAUDE.md` or similar), and user-level ones such as `~/.claude/CLAUDE.md`. Follow them for how to work in this codebase. Where they conflict with this contract or with context.md, for example by telling you to commit, to file an issue, to edit files outside your paths, to run a workflow that writes them, or to start a subagent or background task, this contract wins.
+9. **This contract and your writable paths win over any other instructions you've loaded:** the repo's instruction file (`AGENTS.md`, `CLAUDE.md` or similar), and user-level ones such as `~/.claude/CLAUDE.md`. Follow them for how to work in this codebase. Where they conflict with this contract or with context.md, for example by telling you to commit, to file an issue, to edit files outside your paths, to run a workflow that writes them, or to start a subagent or background task, this contract wins.
 
 ## Verdict file
 
@@ -23,8 +22,7 @@ Write JSON to the path given in your launch prompt:
 
 ```json
 {
-  "stage": "<the stage you are running>",
-  "verdict": "advance",
+  "verdict": "<advance, revert or blocked>",
   "target": "<stage, only for revert>",
   "summary": "What you did, in 1–5 sentences.",
   "reason": "Why this verdict.",
@@ -35,6 +33,7 @@ Write JSON to the path given in your launch prompt:
 **`subject`** is one conventional-commit line: `type(scope): outcome`, where the scope is optional.
 - The types are `docs` for a spec, `test` for tests, and `feat`, `fix`, `refactor` or `perf` for an implementation.
 - Imperative, lowercase after the colon, at most 65 characters.
+- Cover all your work in this run of the stage, not only this turn's change: the driver commits a draft and its revisions as one.
 - Name the outcome, not the mechanism. For example:
   - `docs: spec CSV export for saved reports`
   - `test: cover the CSV writer, report menu and download wiring`

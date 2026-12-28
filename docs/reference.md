@@ -10,12 +10,7 @@ It's optional, per person and per repo. Nothing pipeline-related is committed to
 
 ## Install
 
-You need:
-
-- **macOS, with the Paradev desktop app open during runs.** It runs the host service the CLI talks to, and installs the `paradev` command the driver calls. superpipe has only run on macOS.
-- **Node 22.18 or later, git, and the GitHub CLI (`gh`), signed in.** superpipe is TypeScript, which older versions of Node can't run by themselves. Ship opens the PR with `gh`, and the steward reads it with `gh`.
-- **Claude Code.** The default template uses nothing else.
-- **Any other agent your own lineup uses,** such as Codex, and the `openspec` CLI for a repo on the openspec preset.
+You need the README's [prerequisites](../README.md#prerequisites), with Paradev open during runs, and the GitHub CLI (`gh`), signed in. You also need any other agent your own lineup uses, such as Codex, and the `openspec` CLI for a repo on the openspec preset.
 
 `start` checks these before it changes anything:
 - **Each agent in your lineup** has to be in `paradev agents list --local`, and its program on your PATH. Paradev's own wrappers in `~/.paradev/bin` don't count, since they only look for the real program. A missing one would otherwise stall each attempt in a shell that says "command not found".
@@ -23,12 +18,7 @@ You need:
 
 `resume` checks both again, since a run can wait long enough for either to change.
 
-```bash
-git clone git@github.com:nfk-st/superpipe.git
-cd superpipe
-npm ci
-npm link    # puts `superpipe` on your PATH
-```
+Then clone and link it, as in [step 1 of the quick start](../README.md#1-install-superpipe).
 
 **Update with `git pull` between runs.** A run freezes its config and prompts at `start`, but the driver is whatever is checked out. `resume` warns when superpipe has moved since the run started.
 
@@ -337,7 +327,6 @@ When the CLI has `agents wait`, the driver uses it. It polls instead on older CL
 
 Polling looks for the verdict file, checks `terminals list` for an exited process, and treats a screen unchanged for `limits.stallSec` as idle. The stock Claude and Codex presets bypass permission prompts, so a quiet screen is normally not a prompt.
 
-- **An agent on the polling path that stays silent for longer than `stallSec` reads as a stall.**
 - **Claude Code's removal safety check still prompts under bypass mode.** It once fired on a command with no removal in it. Unanswered, it times out after about two minutes and denies the command.
 - **While agents work, the driver keeps the Mac from idle sleep,** with `caffeinate`. Sleep drops an agent's connection mid-turn. It doesn't stop sleep you ask for, and nothing holds the Mac awake while the run is paused or the steward is only watching.
 
@@ -375,8 +364,6 @@ FAKE_MODE=steward-comments bash test/smoke.sh   # one mode; smoke.sh's header sa
 ```
 
 `test/matrix.sh` holds the full list of configurations, and a GitHub Action (`test.yml`) runs it on Linux on every push. `FAKE_NO_WAIT=` (empty) exercises the `agents wait` path; add `FAKE_HOOKLESS=1 PIPELINE_STATE_GRACE_MS=500` for an agent with no state hooks.
-
-The smoke runs superpipe through a symlink to `bin/superpipe`, as `npm link` installs it.
 
 **Upstream:** a daily GitHub Action runs `test/upstream.mjs` against the newest Paradev CLI and Claude Code. It checks that every paradev command and flag superpipe passes still exists, that Claude Code still has the tools the deny rules name and the bypass-warning setting `start` reads, and that the trust keys `start` reads are unchanged. A failure opens or updates one issue labelled `upstream`. The file's header shows how to run it against your own versions.
 - It sees the newest releases, not the versions on your Mac. Codex's models need a login, so `start` checks those.
@@ -419,9 +406,7 @@ State only what superpipe itself does, or what has run through it, with a date. 
   - A bug no automated test can reach goes to implement. That's one on a surface the spec checks by hand, or that the repo's instructions put out of test reach.
   - A tests stage sent one anyway leaves its tests as they are and advances. The defect reaches implement with the reviewers' reasons.
 - **No git hooks on driver commits.** The driver runs your checks itself. A commit hook failing or hanging mid-run would wedge it with no agent around to fix things, and a hook that runs the tests can never pass the tests stage's deliberately red commit. `--no-verify` isn't enough, because it still runs `prepare-commit-msg`, which lefthook installs. So the driver commits with `core.hooksPath` pointed at `/dev/null`. The green gate runs every check on an agent's work before it's pushed, and pre-push hooks still run.
-- **The steward is told never to push, merge or close.** The driver pushes its work, and its prompt allows only replies on the PR. Like every rule about what's outside the worktree, that's in the prompts only.
 - **Pipeline Claude agents can't start work that outlives their turn.** Around each launch, and each batch of parallel reviewers, the driver merges deny rules for `Agent`, `Monitor`, `Workflow`, `CronCreate` and `Bash(run_in_background:true)` into the worktree's `.claude/settings.local.json`. It removes them as soon as those agents finish, so your own sessions there are restricted only while those agents run, or after a Ctrl-C until the next `resume`.
   - **It only writes the file where git ignores it,** because an untracked file would fail every write policy. Otherwise it logs a skip.
   - **A command moved to the background on timeout isn't covered.** `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` would cover it, but combined with these denies it removed Bash in testing.
-- **The contract wins over every other instruction an agent loads,** the repo's and the user's alike (rule 10 in `prompts/_contract.md`).
-- **Profiles live with each operator, never in the repo** (`docs/adr/0002-profiles-are-personal.md`). Using superpipe is each person's choice, so the repo carries nothing for it.
+- **The contract wins over every other instruction an agent loads,** the repo's and the user's alike (rule 9 in `prompts/_contract.md`).

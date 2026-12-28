@@ -10,7 +10,6 @@ Read the brief in context.md, and enough of the code it touches to ask about thi
 
 ## The interview
 
-- **One question at a time.** Wait for each answer before the next.
 - **Recommend an answer with each question**, with the reason, so the human can reply "yes".
 - **Walk the decisions in order.** Settle the goal and who it's for, then scope and non-goals, then behaviour, edge cases and errors, then constraints. Resolve what each answer opens up before moving on.
 - **Push back** where an answer contradicts an earlier one, the code, or itself.

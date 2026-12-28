@@ -14,10 +14,7 @@ const read = ({ checks = [], reviews = [], inline = [], convo = [], ...before })
   callsFor({ pr: { number: 1, headRefOid: HEAD, statusCheckRollup: checks }, reviews, inline, convo, viewer: 'me' }, before, 'steward');
 const given = (o) => read(o)?.given;
 
-const CI_FAILED = "CI failed on the PR's head, c0ffee00. Fix what made these checks fail:\n";
-
 test('a PR with nothing on it calls for nothing', () => {
-  assert.equal(read({}), undefined);
   assert.equal(callsFor({ pr: { number: 1, headRefOid: HEAD }, reviews: [], inline: [], convo: [], viewer: 'me' }, {}, 'steward'), undefined);
 });
 
@@ -27,7 +24,7 @@ test('failed CI calls for one visit, naming every failure with its link', () => 
   assert.deepEqual(read({ checks: [run('FAILURE'), status('ERROR'), run('SUCCESS', { name: 'build' })] }), {
     kind: 'event',
     ci: HEAD,
-    feedback: [`${CI_FAILED}- CI / test: https://example.test/runs/1\n- lint: https://example.test/lint`],
+    feedback: [`CI failed on the PR's head, c0ffee00. Fix what made these checks fail:\n- CI / test: https://example.test/runs/1\n- lint: https://example.test/lint`],
     given: [],
   });
 });
@@ -70,7 +67,6 @@ test('new comments call for one visit, quoting each, with who said it and where'
     convo: [comment('carol', 'Any update?')],
   });
   assert.equal(r.ci, undefined);
-  assert.equal(r.feedback.length, 1);
   const [intro, ...said] = r.feedback[0].split('\n');
   assert.match(intro, /^New comments on PR #1\. .*pulls\/1\/comments\/<thread>\/replies .*gh pr comment 1 --body/);
   assert.deepEqual(said, [

@@ -5,7 +5,6 @@
 
 /** One look at the run's PR, in gh's own JSON. */
 export interface Reading {
-  /** `gh pr view`'s number, headRefOid and statusCheckRollup. */
   pr: { number: number; headRefOid: string; statusCheckRollup?: Record<string, string>[] };
   /** GitHub's REST lists: the reviews, the comments on lines of the diff, and those in the conversation. */
   reviews: any[];
@@ -29,11 +28,9 @@ function checkOf(c: Record<string, string>): Check {
  * shortcut: two triggers of one workflow share a name, so one's pass can hide the other's failure. gh's JSON doesn't name the trigger; ask GraphQL for it if that bites.
  */
 function newestChecks(rollup: Record<string, string>[]): Check[] {
-  const newest = new Map<string, Check>();
   const runs = rollup.filter((c) => !['CANCELLED', 'SKIPPED'].includes(c.conclusion)).map((c) => ({ check: checkOf(c), started: c.startedAt ?? '' }));
   runs.sort((a, b) => Number(a.check.pending) - Number(b.check.pending) || (a.started < b.started ? -1 : 1));
-  for (const { check } of runs) newest.set(check.name, check);
-  return [...newest.values()];
+  return [...new Map(runs.map(({ check }) => [check.name, check] as const)).values()];
 }
 
 /**

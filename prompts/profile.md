@@ -15,14 +15,13 @@ Read the reference's "Profiles" section first: it documents every field. Then re
 - **`paths.tests`:** globs for the files the tests stage may write: where this repo keeps tests, fixtures and snapshots. Keep them narrow, because the implement stage can't touch anything they match.
 - **`preset`:** `openspec` if the repo has an `openspec/` folder. Otherwise leave it out, and set `paths.spec` and `paths.specDoc`, for example `docs/specs/{slug}.md` for both.
 - **`ship.prBody`:** `"none"` if the repo's PRs carry a title only, because a bot writes the summary. Set `ship.baseBranch` only if PRs don't merge into origin's default branch.
-- **`instructions`:** only if the repo's instruction file is neither `AGENTS.md` nor `CLAUDE.md`.
 
 **Ask the user** whatever the repo doesn't settle, rather than guessing. In a monorepo, ask which projects their changes touch. The test command and checks should cover those projects, and running every project may be too slow.
 
 ## Rules
 
 - Write only the profile file. Change nothing in this repo, and don't commit.
-- Don't set `template`, `gates` or `limits`. Under `stages.<stage>`, set only `checks`, `extraWritable`, `extraForbidden` or `forbiddenExcept`. The template, lineup, limits and timeouts are each operator's own, and superpipe refuses a profile that sets them.
+- Don't set `template` or `limits`. Under `stages.<stage>`, set only `checks`, `extraWritable`, `extraForbidden` or `forbiddenExcept`. The template, lineup, limits and timeouts are each operator's own, and superpipe refuses a profile that sets them.
 - Try the commands you choose here, if the user lets you. superpipe checks the profile in a fresh worktree once you finish.
 - If you learn something every agent in this repo should know, suggest adding it to the repo's instruction file. Don't write it yourself.
 - Once the file is written, tell the user to exit (`/exit`), so superpipe can check it.

@@ -8,17 +8,15 @@
 import { existsSync } from 'node:fs';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import * as g from './git.ts';
 import type { Config } from './types.ts';
 
 export const CMD = 'superpipe';
-/** The operator's own folder: their config, templates, profiles and runs. */
 export const SUPERPIPE_HOME = process.env.PIPELINE_HOME ?? join(homedir(), '.superpipe');
 export const PERSONAL_REPOS = join(SUPERPIPE_HOME, 'repos');
 export const runDir = (id: string) => join(SUPERPIPE_HOME, 'runs', id);
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+export const ROOT = join(import.meta.dirname, '..');
 const DEFAULTS_FILE = join(ROOT, 'defaults.json');
 const OPERATOR_FILE = join(SUPERPIPE_HOME, 'config.json');
 const TEMPLATE_DIRS = [join(SUPERPIPE_HOME, 'templates'), join(ROOT, 'templates')];
@@ -36,10 +34,7 @@ export async function readJson(file: string): Promise<Json> {
 }
 export const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/**
- * Objects merge key by key; anything else, arrays included, is replaced by the later layer.
- * So is an `author`: an operator's codex author must not inherit the template's Claude model.
- */
+/** An `author` is replaced whole: an operator's codex author must not inherit the template's Claude model. */
 export function merge(base: Json, over: Json): Json {
   const out: Json = { ...base };
   for (const [k, v] of Object.entries(over)) out[k] = k !== 'author' && isObject(v) && isObject(out[k]) ? merge(out[k] as Json, v) : v;
@@ -54,21 +49,20 @@ export function remoteKey(url: string): string {
   return (scheme ? scheme[1] : scp ? `${scp[1]}/${scp[2]}` : u).toLowerCase();
 }
 
-/** The first profile, in file-name order, whose remote keys as `want`. */
 async function firstMatch(want: string): Promise<{ file: string; profile: Json } | undefined> {
   const files = existsSync(PERSONAL_REPOS) ? (await readdir(PERSONAL_REPOS)).filter((f) => f.endsWith('.json')).sort() : [];
   for (const f of files) {
     const profile = await readJson(join(PERSONAL_REPOS, f));
     if (typeof profile.remote === 'string' && remoteKey(profile.remote) === want) return { file: join(PERSONAL_REPOS, f), profile };
   }
-  return undefined;
 }
 
+export const originOf = (repo: string) => g.git(repo, ['remote', 'get-url', 'origin']).then((s) => s.trim(), (e: Error) => {
+  throw new Error(`A profile is matched by the repo's origin remote, and ${repo} has none: ${e.message}`);
+});
+
 export async function findProfile(repo: string): Promise<{ file: string; profile: Json }> {
-  const origin = await g.git(repo, ['remote', 'get-url', 'origin']).catch((e: Error) => {
-    throw new Error(`A profile is matched by the repo's origin remote, and ${repo} has none: ${e.message}`);
-  });
-  const want = remoteKey(origin);
+  const want = remoteKey(await originOf(repo));
   const hit = await firstMatch(want);
   if (!hit) throw new Error(`No profile in ${PERSONAL_REPOS} whose "remote" is ${want}, the origin of ${repo}. To make one, run \`${CMD} profile --repo ${repo}\`.`);
   return hit;
@@ -120,9 +114,8 @@ const PROFILE_STAGE_KEYS = ['checks', 'extraWritable', 'extraForbidden', 'forbid
 const STAGE_KEYS = ['id', 'human', 'author', 'interactive', 'reviewers', 'timeoutSec', 'writes', 'forbids', 'gate', 'commitType', 'approveRevert', 'pr', 'watch', ...PROFILE_STAGE_KEYS];
 const STAGE_ID = /^[a-z0-9][a-z0-9-]*$/;
 
-/** Refuses what a profile may not set: the template, lineup, limits and timeouts follow the operator's accounts and taste, not the repo. */
 export function checkProfileKeys(file: string, profile: Json) {
-  const owned = ['template', 'gates', 'limits', 'profileAgent'].filter((k) => k in profile);
+  const owned = ['template', 'limits', 'profileAgent'].filter((k) => k in profile);
   for (const [id, sc] of Object.entries(isObject(profile.stages) ? profile.stages : {})) {
     if (isObject(sc)) owned.push(...Object.keys(sc).filter((k) => !PROFILE_STAGE_KEYS.includes(k)).map((k) => `stages.${id}.${k}`));
   }
@@ -135,18 +128,15 @@ async function loadTemplate(name: string): Promise<Json[]> {
   if (!file) throw new Error(`No template named "${name}" in ${TEMPLATE_DIRS.join(' or ')}.`);
   const stages = (await readJson(file)).stages;
   if (!Array.isArray(stages) || !stages.length || !stages.every(isObject)) throw new Error(`${file} needs "stages": a list of stage objects.`);
-  const seen = new Set<unknown>();
   for (const s of stages) {
     if (typeof s.id !== 'string' || !STAGE_ID.test(s.id)) throw new Error(`${file}: every stage needs an "id" of lowercase letters, digits and dashes, and ${JSON.stringify(s.id)} isn't one.`);
-    if (seen.has(s.id)) throw new Error(`${file} has two stages called ${s.id}.`);
-    seen.add(s.id);
+    if (stages.find((x) => x.id === s.id) !== s) throw new Error(`${file} has two stages called ${s.id}.`);
     unknownKeys(`${file}'s stage ${s.id}`, s, STAGE_KEYS);
   }
   return stages;
 }
 
-function overlay(stages: Json[], over: unknown, source: string): Json[] {
-  if (over === undefined) return stages;
+function overlay(stages: Json[], over: unknown = {}, source: string): Json[] {
   if (!isObject(over) || !Object.values(over).every(isObject)) throw new Error(`${source}: "stages" must map stage ids to objects.`);
   const out = [...stages];
   for (const [id, sc] of Object.entries(over) as [string, Json][]) {
@@ -189,7 +179,6 @@ const PRESETS: Record<NonNullable<Config['preset']>, Json> = {
 };
 
 const REQUIRED = ['commands.test', 'paths.spec', 'paths.specDoc', 'paths.tests'];
-const withoutStages = ({ stages: _stages, ...rest }: Json) => rest;
 
 export async function resolveConfig(repo: string): Promise<Config> {
   const operator = await operatorConfig();
@@ -200,7 +189,7 @@ export async function resolveConfig(repo: string): Promise<Config> {
   if (!Object.hasOwn(PRESETS, preset)) throw new Error(`${file} has preset "${preset}"; use ${Object.keys(PRESETS).join(' or ')}.`);
   const presetLayer = PRESETS[preset as keyof typeof PRESETS];
 
-  const top = [await readJson(DEFAULTS_FILE), operator, presetLayer, { ...facts, preset, profile: file }].map(withoutStages).reduce(merge, {});
+  const top = [await readJson(DEFAULTS_FILE), operator, presetLayer, { ...facts, preset, profile: file }].reduce(merge, {});
   let stages = await loadTemplate(String(top.template));
   stages = overlay(stages, operator.stages, OPERATOR_FILE);
   // shortcut: presets are keyed by stage id, so a template that renames spec or implement loses their checks. Key them by role if one does.

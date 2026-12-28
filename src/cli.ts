@@ -6,9 +6,9 @@ import { basename, delimiter, join, resolve } from 'node:path';
 import { parseArgs, promisify, stripVTControlCharacters } from 'node:util';
 import * as g from './git.ts';
 import * as sup from './paradev.ts';
-import { CMD, freezeConfig, frozenConfig, readJson, resolveConfig, runDir } from './config.ts';
+import { CMD, frozenConfig, readJson, resolveConfig, runDir } from './config.ts';
 import { buildProfile, checkProfile, exportProfile, importProfile } from './profile.ts';
-import { checkPrompts, checkRunExists, checkTarget, claimRun, drive, driverCommit, freezePrompts, labelOf, liveDriver, load, resume as resumeRun, save, setUp } from './driver.ts';
+import { checkPrompts, checkRunExists, checkTarget, claimRun, drive, driverCommit, gh, labelOf, lineup, liveDriver, load, resume as resumeRun, save, setUp } from './driver.ts';
 import { supervise } from './supervise.ts';
 import type { AgentSpec, Config, RunState, Verdict } from './types.ts';
 
@@ -29,9 +29,8 @@ ${CMD} probe --workspace <ws-id> --agent <preset|uuid> [--model m] [--effort e] 
 /** The repo's Paradev project on this machine, added as a new one if it has none. */
 async function resolveProject(repo: string): Promise<string> {
   const want = await realpath(repo);
-  for (const p of await sup.projectsList()) {
-    const path = p.repoPath ?? p.path;
-    if (path && (await realpath(path).catch(() => path)) === want) return p.id;
+  for (const { id, path } of await sup.projectsList()) {
+    if ((await realpath(path).catch(() => path)) === want) return id;
   }
   // shortcut: a project the account already has on another machine gets a second one here; adopt it instead (`paradev projects setup <id> --local --import <path>`) if that bites.
   const id = await sup.projectsCreate({ name: basename(want), path: want });
@@ -70,10 +69,8 @@ const TRUST = {
   },
 };
 
-const lineup = (cfg: Config) => new Set(cfg.stages.flatMap((s) => [s.author, ...(s.reviewers ?? [])]).flatMap((a) => (a ? [a.agent] : [])));
-
 /** The program a command line runs. A custom agent's may wrap it: `exec env VAR=… program …`, or `VAR="…" program …`. */
-function programOf(command: string, args: string[] = []) {
+function programOf(command: string, args: string[]) {
   // A quoted value stays one word: the rest of a key with a space in it would pass for the program, and be printed.
   const words = [...(command.match(/("[^"]*"|'[^']*'|\S)+/g) ?? []), ...args];
   // shortcut: an env flag that takes a value (`-u NAME`) is read as the program; parse env's flags if a lineup uses one.
@@ -108,56 +105,42 @@ async function checkBypassAccepted(repo: string) {
 
 /**
  * Paradev types an agent's command into a shell. A missing program only prints "command not found" to a shell that
- * stays open, so each attempt stalls twice before failing: 178s at a 60s stall (measured 25 Dec), so about 25 minutes
- * at the default stall and attempts. Listing the agents also finds a Paradev that isn't running, before the base moves.
+ * stays open, so every attempt stalls. Listing the agents also finds a Paradev that isn't running, before the base moves.
  */
 async function checkAgents(repo: string, cfg: Config) {
   if (!installed(sup.BIN)) throw new Error(`\`${sup.BIN}\` isn't on your PATH. The Paradev app installs it in ~/.paradev/bin: add that folder to your PATH, open a new terminal, then try again.`);
   const rows = await sup.agentsList().catch((e: Error) => {
     throw new Error(`Couldn't list Paradev's agents. Is the Paradev app open? ${e.message}`);
   });
-  for (const agent of lineup(cfg)) {
+  for (const agent of new Set(lineup(cfg).map(({ a }) => a.agent))) {
     const row = rows.find((r) => r.id === agent || r.presetId === agent);
     if (!row) throw new Error(`The lineup uses agent "${agent}", which Paradev doesn't have. \`paradev agents list --local\` lists each one's presetId and id.`);
     const program = programOf(row.command, row.args);
     if (program && !installed(program)) {
       throw new Error(`The lineup uses ${row.label}, whose program \`${program}\` isn't on your PATH, so its stages would stall in a shell that says "command not found". Install it, or fix ${row.label}'s command in Paradev, then try again.`);
     }
-    const bypasses = / --(dangerously-skip-permissions|permission-mode[ =]bypassPermissions)\b/.test([row.command, ...(row.args ?? [])].join(' '));
+    const bypasses = / --(dangerously-skip-permissions|permission-mode[ =]bypassPermissions)\b/.test([row.command, ...row.args].join(' '));
     if (program && basename(program) === 'claude' && bypasses) await checkBypassAccepted(repo);
   }
 }
 
 /** Ship opens the PR with gh and the steward reads it with gh, both hours after start. `repo view` proves gh is installed, logged in and can see the repo. */
 async function checkGh(repo: string, cfg: Config) {
-  if (!cfg.stages.some((s) => (s.pr && cfg.ship?.push !== false) || s.watch === 'pr')) return;
-  try {
-    await promisify(execFile)('gh', ['repo', 'view', '--json', 'url'], { cwd: repo, timeout: 30_000 });
-  } catch (e) {
-    const err = e as { code?: string; killed?: boolean; stderr?: string; message: string };
-    const why = err.code === 'ENOENT' ? 'gh isn\'t on your PATH' : err.killed ? 'no answer in 30s' : (err.stderr || err.message).trim().split('\n').slice(0, 2).join(' ');
-    throw new Error(`The template opens a PR with gh, and \`gh repo view\` failed in ${repo}: ${why}. Install gh and run \`gh auth login\` as an account that can see this repo, then try again.`);
-  }
+  if (!cfg.stages.some((s) => (s.pr && cfg.ship.push !== false) || s.watch === 'pr')) return;
+  const r = await gh(repo, ['repo', 'view', '--json', 'url'], 30);
+  if (r.code) throw new Error(`The template opens a PR with gh, and \`gh repo view\` failed in ${repo}: ${r.output.trim().split('\n').slice(0, 2).join(' ')}. Install gh and run \`gh auth login\` as an account that can see this repo, then try again.`);
 }
 
 async function checkAgentTrust(repo: string, cfg: Config) {
-  const agents = lineup(cfg);
   const real = await realpath(repo);
   for (const [agent, t] of Object.entries(TRUST)) {
-    if (!agents.has(agent)) continue;
-    // No file means the tool has never trusted any repo here, or isn't installed: either way its first stage would hang or fail.
-    if (!existsSync(t.file)) {
-      throw new Error(`The lineup uses ${t.name}, and ${t.file} doesn't exist, so it has never trusted a repo on this machine. Run \`${agent}\` in ${real} once and accept the prompt, or set ${t.env} if your ${t.name} config lives elsewhere, then try again.`);
-    }
-    if (!t.trusted(await readFile(t.file, 'utf8'), real)) {
-      throw new Error(`${t.name} hasn't trusted ${real}, so its first stage would sit on a trust prompt with nothing reporting it. Run \`${agent}\` in ${real} once, accept the prompt, then try again.`);
-    }
+    if (!lineup(cfg).some(({ a }) => a.agent === agent)) continue;
+    if (existsSync(t.file) && t.trusted(await readFile(t.file, 'utf8'), real)) continue;
+    throw new Error(`${t.name} hasn't trusted ${real}, going by ${t.file}, so its first stage would sit on a trust prompt with nothing reporting it. Run \`${agent}\` in ${real} once, accept the prompt, then try again. If your ${t.name} config lives elsewhere, set ${t.env}.`);
   }
 }
 
 type Listed = { slug: string; efforts: string[]; shown: boolean };
-
-const EFFORT_SUFFIX = /^(.+)-(none|minimal|low|medium|high|xhigh|max)$/;
 
 /**
  * Agents that list their own models and each model's efforts. Models come and go monthly, and Paradev only finds a bad
@@ -184,9 +167,8 @@ const MODELS: Record<string, { cmd: string[]; timeoutMs: number; parse: (out: st
       for (const line of stripVTControlCharacters(out).replaceAll(String.fromCodePoint(0x200b), '').split('\n')) {
         const [id, name] = line.split('\t').map((part) => part.trim());
         if (!id || !name) continue;
-        const m = id.match(EFFORT_SUFFIX);
-        const slug = m ? m[1] : id;
-        efforts.set(slug, [...(efforts.get(slug) ?? []), ...(m ? [m[2]] : [])]);
+        const [, slug, effort] = id.match(/^(.+?)(?:-(none|minimal|low|medium|high|xhigh|max))?$/s)!;
+        efforts.set(slug, [...(efforts.get(slug) ?? []), ...(effort ? [effort] : [])]);
       }
       return [...efforts].map(([slug, e]) => ({ slug, efforts: e, shown: true }));
     },
@@ -195,19 +177,14 @@ const MODELS: Record<string, { cmd: string[]; timeoutMs: number; parse: (out: st
 };
 
 async function checkModels(cfg: Config) {
-  const uses = cfg.stages.flatMap((s) => [
-    ...(s.author ? [{ s, role: 'author', a: s.author }] : []),
-    ...(s.reviewers ?? []).map((a) => ({ s, role: 'reviewer', a })),
-  ]);
   for (const [agent, { cmd, timeoutMs, parse, refuse }] of Object.entries(MODELS)) {
-    const mine = uses.filter(({ a }) => a.agent === agent && (a.model || a.effort));
+    const mine = lineup(cfg).filter(({ a }) => a.agent === agent && (a.model || a.effort));
     if (!mine.length) continue;
     let listed: Listed[];
     try {
       listed = parse((await promisify(execFile)(cmd[0], cmd.slice(1), { timeout: timeoutMs, maxBuffer: 64 << 20 })).stdout);
-      if (!listed.length) throw new Error('it listed no models');
       // No efforts on any model means the listing's format has changed, not that every model lost its efforts.
-      if (!listed.some((m) => m.efforts.length)) throw new Error('it listed no efforts');
+      if (!listed.some((m) => m.efforts.length)) throw new Error('it listed no models with efforts');
     } catch (e) {
       const why = (e as { killed?: boolean }).killed ? `no answer in ${timeoutMs / 1000}s` : (e as Error).message.split('\n').slice(0, 2).join(' ');
       if (refuse) throw new Error(`\`${cmd.join(' ')}\` failed: ${why}. ${refuse}`);
@@ -299,7 +276,7 @@ async function start(o: { slug?: string; brief?: string; repo?: string; branch?:
   checkPrompts(cfg);
   warnSameModel(cfg);
   const brief = await readFile(o.brief, 'utf8').catch((e: Error) => { throw new Error(`Couldn't read the --brief file: ${e.message}`); });
-  const baseBranch = cfg.ship?.baseBranch ?? (await g.defaultBranch(repo));
+  const baseBranch = cfg.ship.baseBranch ?? (await g.defaultBranch(repo));
   const branch = o.branch ?? o.slug;
   await g.git(repo, ['check-ref-format', '--branch', branch]).catch(() => { throw new Error(`--branch ${branch} isn't a valid git branch name`); });
   if (/^#?\d+$/.test(branch)) throw new Error(`gh would take a branch called ${branch} for pull request ${branch.replace('#', '')}, so the run could watch the wrong PR. Name another with --branch, such as feat/${branch.replace('#', '')}.`);
@@ -321,7 +298,7 @@ async function start(o: { slug?: string; brief?: string; repo?: string; branch?:
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
   const st: RunState = {
     version: 2, id: `${o.slug}-${stamp}`, slug: o.slug, repo, dir, workspaceId: ws.id,
-    branch: (await sup.workspaceField(ws.id, 'branch').catch(() => branch)) || branch,
+    branch: await sup.workspaceField(ws.id, 'branch').catch(() => branch),
     baseBranch, baseSha, brief, driverCommit: await driverCommit(), setupDone: false,
     current: first, status: 'running', attempts: 0, reviewRounds: 0, transitions: 0,
     stageStart: { [first]: baseSha }, feedback: [], notes: [], history: [], activeTerminals: [],
@@ -330,9 +307,7 @@ async function start(o: { slug?: string; brief?: string; repo?: string; branch?:
   await save(st);
   await claimRun(st.id);
   console.log(`Run ${st.id}\nProfile ${cfg.profile}\nWorkspace ${ws.id}\nWorktree ${dir}\n`);
-  await freezeConfig(st.id, cfg);
-  await freezePrompts(st.id);
-  if (!(await setUp(st, cfg))) return;
+  await setUp(st, cfg);
   await drive(st, cfg);
 }
 
@@ -360,15 +335,10 @@ async function resume(id: string, o: { approve?: boolean; note?: string; goto?: 
     console.warn(`Warning: ${CMD} has moved from ${st.driverCommit.slice(0, 8)} to ${now.slice(0, 8)} since this run started. Its prompts and config are frozen, but the driver running it is the new one.`);
   }
   await resumeRun(st, cfg, o);
-  if (!st.setupDone) {
-    await freezeConfig(id, cfg);
-    await freezePrompts(id);
-    if (!(await setUp(st, cfg))) return;
-  }
+  if (!st.setupDone) await setUp(st, cfg);
   await drive(st, cfg);
 }
 
-/** Stops the run's live driver, if it has one, and resumes the run at another stage in its place. */
 async function steer(id: string, o: { to?: string; note?: string; approve?: boolean }) {
   if (!o.to) throw new Error(USAGE);
   const st = await load(id);
@@ -380,7 +350,6 @@ async function steer(id: string, o: { to?: string; note?: string; approve?: bool
   const pid = await liveDriver(id);
   if (pid) {
     // As Ctrl-C would: its handler exits and takes the pid file, and the resume settles whatever it was doing.
-    // The driver can exit between the check and the kill; the wait below then finds no live driver and goes on.
     try { process.kill(pid, 'SIGINT'); } catch { /* it has already exited */ }
     for (const until = Date.now() + 30_000; await liveDriver(id); await new Promise((r) => setTimeout(r, 200))) {
       if (Date.now() > until) throw new Error(`The driver (pid ${pid}) didn't stop within 30s. Stop it yourself, then run \`${CMD} resume ${id} --goto ${o.to}${o.approve ? ' --approve' : ''}\`.`);
@@ -430,7 +399,7 @@ async function probe(o: { workspace?: string; agent?: string; model?: string; ef
   await writeFile(join(dir, '.pipeline/.gitignore'), '*\n');
   const rel = '.pipeline/run/verdict-probe.json';
   await rm(join(dir, rel), { force: true });
-  const json = JSON.stringify({ stage: 'probe', verdict: 'advance', summary: 'probe', reason: 'probe' });
+  const json = JSON.stringify({ verdict: 'advance', summary: 'probe', reason: 'probe' });
   const write = `write exactly this JSON on one line to the file ${rel}, then stop: ${json}`;
   const prompt = mode === 'idle'
     ? 'Reply with the single word hello. Do not create or modify any files.'
@@ -449,7 +418,7 @@ async function probe(o: { workspace?: string; agent?: string; model?: string; ef
   console.log(`terminal ${sessionId}`);
   try {
     const r = await supervise({
-      workspaceId: o.workspace, terminalId: sessionId, label: o.agent, stage: 'probe', targets: [],
+      workspaceId: o.workspace, terminalId: sessionId, label: o.agent, targets: [],
       verdictAbs: join(dir, rel), timeoutSec: 600, humanWaitSec: 600,
       stallSec: Number(o['stall-sec'] ?? 60), fatalPhrases: [], interactive: mode === 'ask',
       nudgeText: `Now ${write}`,
@@ -461,7 +430,6 @@ async function probe(o: { workspace?: string; agent?: string; model?: string; ef
     console.log(r.kind === 'verdict' ? `\nPASS after ${secs}s: got a valid verdict` : `\nFAIL after ${secs}s${r.fatal ? ' (fatal)' : ''}: ${r.reason}`);
   } finally {
     await sup.terminalsClose(o.workspace, sessionId).catch(() => undefined);
-    await rm(join(dir, rel), { force: true });
   }
 }
 
