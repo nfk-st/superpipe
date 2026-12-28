@@ -337,22 +337,32 @@ async function abortStrayRebase(st: RunState) {
 }
 
 /**
+ * Keeps the Mac from idle sleep while `work` runs. Sleep drops an agent's connection mid-turn, and stalls a gate, whose
+ * time limit runs on meanwhile.
+ */
+async function awake<T>(work: () => Promise<T>): Promise<T> {
+  // -w ends it when this process ends, since a SIGINT exit or a kill never reaches the `finally`. Without caffeinate
+  // (not macOS), the spawn fails, and nothing else changes.
+  const hold = spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }).on('error', () => undefined);
+  try {
+    return await work();
+  } finally {
+    hold.kill();
+  }
+}
+
+/**
  * Around one launch, or a whole batch of parallel reviewers: a release per reviewer could pull the
- * rules while a sibling is still launching or running. The Mac is kept from idle sleep meanwhile, which drops the
- * agents' connections mid-turn.
+ * rules while a sibling is still launching or running.
  */
 async function whileAgentsRun<T>(st: RunState, run: () => Promise<T>): Promise<T> {
   await denyBackgroundWork(st);
-  // -w ends it when this process ends, since a SIGINT exit or a kill never reaches the `finally`. Without caffeinate
-  // (not macOS), the spawn fails, and nothing else changes.
-  const awake = spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }).on('error', () => undefined);
   try {
     const r = await run();
     // The driver's own rebase stays stopped between its conflict turns.
     if (!st.watch?.rebasing) await abortStrayRebase(st);
     return r;
   } finally {
-    awake.kill();
     await releaseDenies(st);
   }
 }
@@ -892,7 +902,7 @@ const quoted = (files: string[]) => ticked(files).join(', ');
 
 /** Runs the stage's gate on HEAD, for the watch to push once it passes. */
 async function gateToPush(st: RunState, cfg: Config, stage: StageConfig): Promise<GateResult> {
-  const gate = await runGate(st, cfg, stage);
+  const gate = await awake(() => runGate(st, cfg, stage));
   if (gate.ok) {
     st.watch!.gated = await g.head(st.dir);
     await save(st);
@@ -1127,7 +1137,9 @@ async function watchPr(st: RunState, cfg: Config, stage: StageConfig): Promise<W
 }
 
 /** Freezes the config and prompts and gets a new worktree ready for the first stage, or pauses the run. */
-export async function setUp(st: RunState, cfg: Config) {
+export const setUp = (st: RunState, cfg: Config) => awake(() => prepare(st, cfg));
+
+async function prepare(st: RunState, cfg: Config) {
   await freezeConfig(st.id, cfg);
   await freezePrompts(st.id);
   const fail = (message: string) => pause(st, { kind: 'escalation', message });
@@ -1193,7 +1205,7 @@ export async function drive(st: RunState, cfg: Config) {
     await log(st, `running ${stage.id} (attempt ${st.attempts + 1}/${maxAttempts}${st.reviewRounds ? `, revision ${st.reviewRounds}/${maxRounds}` : ''})`);
     await save(st);
 
-    const outcome = await runStage(st, cfg, stage).catch((e): Outcome => ({ kind: 'escalate', reason: `Driver error: ${(e as Error).stack ?? e}` }));
+    const outcome = await awake(() => runStage(st, cfg, stage)).catch((e): Outcome => ({ kind: 'escalate', reason: `Driver error: ${(e as Error).stack ?? e}` }));
     // Every other outcome is the author's to answer, or the end of its visit.
     if (outcome.kind !== 'escalate') delete st.authored;
 

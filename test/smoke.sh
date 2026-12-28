@@ -12,15 +12,17 @@ printf '[projects."%s"]\ntrust_level = "trusted"\n' "$(pwd -P)" > $PIPELINE_CODE
 printf 'model = "x"\n\n[projects."%s"]\ntrust_level = "trusted"\n' "$(dirname "$(pwd -P)")" > $T/codex-untrusted.toml # a trusted parent must not count
 ln -s "$(pwd -P)" $T/repo-link && echo "{ \"trustedWorkspaces\": [\"$T/repo-link\"] }" > $PIPELINE_AGY_CONFIG # matched by its real path
 echo "{ \"colorScheme\": \"dark\", \"trustedWorkspaces\": [\"$(dirname "$(pwd -P)")\"] }" > $T/agy-untrusted.json # and here a parent mustn't count
-# macOS's caffeinate, logging each hold on the Mac and how it ended: released by the driver, or with the process -w
-# names, as the real one does.
-cat > $T/bin/caffeinate <<'SH'
+# macOS's caffeinate, with a file for each hold on the Mac, saying how it ended: released by the driver, or with the
+# process -w names, as the real one does. The trap comes first, as a short setup can release it that soon.
+mkdir $T/holds
+cat > $T/bin/caffeinate <<SH
 #!/bin/sh
-echo start >> "$FAKE_ROOT/caffeinate.log"
-trap 'echo stop >> "$FAKE_ROOT/caffeinate.log"; exit 0' TERM
-while kill -0 "$3" 2>/dev/null; do sleep 1 & wait $!; done
-echo gone >> "$FAKE_ROOT/caffeinate.log"
+trap '[ ! -e $T/holds/\$\$ ] || echo stop >> $T/holds/\$\$; exit 0' TERM
+echo start > $T/holds/\$\$
+while kill -0 "\$3" 2>/dev/null; do sleep 1 & wait \$!; done
+echo gone >> $T/holds/\$\$
 SH
+open_holds() { grep -LE '^(stop|gone)' $T/holds/* | wc -l; }
 # A stub claude, as start only checks that it's there. Then a program that is only Paradev's wrapper, which start mustn't
 # count as installed.
 printf '#!/bin/sh\nexit 0\n' > $T/bin/claude
@@ -182,6 +184,7 @@ if [ "${FAKE_MODE:-}" = reviewfail ]; then
 fi
 OS=; SPECFILE=docs/specs/demo.md
 case "${FAKE_MODE:-}" in openspec*) OS=1 SPECFILE=openspec/changes/demo/proposal.md ;; esac
+change repos/widget.json --arg count "grep -LE '^(stop|gone)' $T/holds/* | wc -l >> $T/gate-holds" '.commands.checks += [$count]'
 if [ -n "$OS" ]; then # with no implement checks of the profile's own, so the preset's apply
   change repos/widget.json '.preset = "openspec" | del(.paths.spec, .paths.specDoc, .stages)'
 fi
@@ -852,9 +855,9 @@ pipeline status $ID > $T/status.log
 expect 'status says the run is done at its last stage' grep -q "^$ID: done at $(jq -r '.stages[-1].id' $T/run/templates/smoke.json)" $T/status.log
 pipeline log $ID --verdicts > $T/verdicts.log
 expect 'log --verdicts shows each verdict with its reason' grep -qF 'reason: Zero case untested; add a test first.' <(grep -F -A 1 'reviewer claude: revert → tests' $T/verdicts.log)
-CAF=$FAKE_ROOT/caffeinate.log
-expect 'agent launches held the Mac awake, and every hold ended, released or with the driver' test "$(grep -c '^start' $CAF)" -gt 0 -a "$(grep -c '^start' $CAF)" = "$(grep -cE '^(stop|gone)' $CAF)"
-expect 'the driver released them itself, not only by exiting' grep -q '^stop' $CAF
+expect 'the Mac was held awake at every gate a stage ran, not only while its agents worked' test -s $T/gate-holds -a "$(grep -cvx ' *[1-9]' $T/gate-holds)" = 0
+expect 'and every hold ended, released or with the driver' test "$(open_holds)" -eq 0
+expect 'the driver released them itself, not only by exiting' grep -rq '^stop' $T/holds
 expect 'and nothing else' lacks grep -q 'launched' $T/verdicts.log
 if [ -z "${FAKE_MODE:-}" ]; then # a second run, whose agents Paradev opens as chats
   FAKE_CHAT=1 pipeline start --slug chat --brief $T/brief.md --repo $REPO > $T/chat.log 2>&1

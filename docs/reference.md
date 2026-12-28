@@ -339,7 +339,7 @@ The driver watches an agent with `agents wait`. It polls instead for any agent t
 Polling looks for the verdict file, checks `terminals list` for an exited process, and treats a screen unchanged for `limits.stallSec` as idle. The stock Claude and Codex presets bypass permission prompts, so a quiet screen is normally not a prompt.
 
 - **Claude Code's removal safety check still prompts under bypass mode.** It once fired on a command with no removal in it. Unanswered, it times out after about two minutes and denies the command.
-- **While agents work, the driver keeps the Mac from idle sleep,** with `caffeinate`. Sleep drops an agent's connection mid-turn. It doesn't stop sleep you ask for, and nothing holds the Mac awake while the run is paused or the steward is only watching.
+- **While agents, gates or setup run, the driver keeps the Mac from idle sleep,** with `caffeinate`. Sleep drops an agent's connection mid-turn, and stalls a gate. It doesn't stop sleep you ask for, and nothing holds the Mac awake while the run is paused or the steward is only watching.
 
 Test any agent through the driver's real supervision code:
 
