@@ -1,4 +1,6 @@
 # Sourced first by each shell test: a temporary home, the command, and the asserts.
+# `git rebase --exec` and git's hooks set GIT_DIR, which would point the tests' git commands at this repo.
+unset $(git rev-parse --local-env-vars)
 HERE=$(cd "$(dirname "$0")" && pwd); P=$(dirname "$HERE"); T=$(cd "$(mktemp -d)" && pwd -P)
 export PIPELINE_HOME=$T/run
 REPO=$T/repo H=$PIPELINE_HOME
