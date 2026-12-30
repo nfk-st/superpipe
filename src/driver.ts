@@ -411,10 +411,28 @@ async function runAgent(st: RunState, cfg: Config, stage: StageConfig, role: Rol
         await log(st, `${label} is waiting for input`, { terminalId });
         await sup.notify(`${st.slug}: ${stage.id} needs you`, `${label} is waiting for input.`, { workspaceId: st.workspaceId, terminalId });
       },
+      onWait: async (waiting) => {
+        if (waiting) {
+          st.waiting = { ...st.waiting, [terminalId]: new Date().toISOString() };
+          // A blocked agent logs through onBlocked; an interactive turn-end would otherwise be invisible in the log.
+          if (interactive) await log(st, `${label} is waiting for you`, { terminalId });
+        } else if (st.waiting) {
+          delete st.waiting[terminalId];
+          if (!Object.keys(st.waiting).length) delete st.waiting;
+        }
+        await save(st);
+      },
     });
   } catch (e) {
     // A result, not a throw: the other reviewers must still be awaited and reset, and an author's turn still settled.
     r = { kind: 'fail', fatal: true, reason: `The driver failed watching ${label}: ${(e as Error).message}` };
+  } finally {
+    // Only this terminal's entry: a sibling reviewer still waiting keeps its own.
+    if (st.waiting) {
+      delete st.waiting[terminalId];
+      if (!Object.keys(st.waiting).length) delete st.waiting;
+      await save(st);
+    }
   }
   const closed = await closeTerminal(st, terminalId);
   if (closed || r.kind === 'verdict') return r; // a verdict is an agent's final action, so that one has finished
@@ -788,6 +806,8 @@ export async function resume(st: RunState, cfg: Config, o: { approve?: boolean; 
     delete st.watch.visited;
   }
   delete st.pause;
+  // A driver that died mid-wait left these behind; its terminals are closed above.
+  delete st.waiting;
   if (o.goto) {
     const reason = [
       o.note ? `The human sent the run here: ${o.note}` : 'The human sent the run here.',

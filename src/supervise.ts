@@ -37,6 +37,12 @@ export interface SuperviseOpts {
   log: (msg: string) => Promise<void>;
   /** Wait strategy only: the agent is asking for input. */
   onBlocked: () => Promise<void>;
+  /**
+   * Wait strategy only: this agent is waiting for the human (blocked, or an interactive turn ended); false
+   * when it works again or the wait gives up. The driver records it in the run's state, for the inbox.
+   * shortcut: a polled agent waiting on the human is only caught when it writes its verdict or times out; upgrade only if a no-hooks agent needs interactive stages
+   */
+  onWait?: (waiting: boolean) => Promise<void>;
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -233,8 +239,10 @@ async function byWait(o: SuperviseOpts): Promise<AgentResult> {
     // An interactive agent that ends its turn is waiting for the human's reply, as much as one that's blocked.
     if (w.state === 'blocked' || o.interactive) {
       if (!o.interactive) await o.onBlocked();
+      await o.onWait?.(true);
       const t0 = Date.now();
       const gaveUp = await waitForHuman(o);
+      await o.onWait?.(false);
       if (gaveUp) return o.interactive ? noAnswer(gaveUp) : gaveUp;
       deadline += Date.now() - t0;
       continue;

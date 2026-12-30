@@ -60,6 +60,16 @@ _Avoid_: iteration, round
 One author turn within a visit that fails and is retried. A stage escalates after too many.
 _Avoid_: try, run
 
+### What the operator sees
+
+**Inbox**:
+What `superpipe` with no arguments opens in a terminal: all the operator's runs, the ones waiting on them first.
+_Avoid_: dashboard, monitor
+
+**Thread**:
+A run as the inbox shows it: one row in the list, one message to open.
+_Avoid_: item, entry
+
 ### What agents and the driver decide
 
 **Author**:
@@ -93,3 +103,7 @@ _Avoid_: gate, sign-off
 **Escalation**:
 A pause because the run needs the operator for something other than an approval: a blocked agent, a cap reached, a failure a retry won't fix.
 _Avoid_: error, crash
+
+**Waiting**:
+An agent that has stopped for the operator, recorded in the run's state so the inbox can show it.
+_Avoid_: blocked (Paradev's word for the agent's state)
