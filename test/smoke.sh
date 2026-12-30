@@ -380,6 +380,8 @@ if [ "${FAKE_MODE:-}" = noverdict ]; then
 fi
 if [ "${FAKE_MODE:-}" = interactive-silent ]; then
   expect 'a human who never answered grill paused the run there' jq -e '.current == "grill" and .status == "paused" and (.pause.message | contains("waited for input for 3s with no answer"))' $R/state.json
+  expect "grill's wait was recorded before it gave up" grep -q '"msg":"claude is waiting for you"' $R/log.jsonl
+  expect 'and cleared at the pause' jq -e '.waiting == null' $R/state.json
   expect 'after a wait that failed early was tried again' test "$(grep -c 'agents wait failed while claude waits for you; trying again' $R/log.jsonl)" = 1
   expect 'rather than relaunching it, which would start the talk over' test "$(cat $FAKE_ROOT/count-grill-author-0)" = 1
   finish
@@ -626,6 +628,10 @@ case "${FAKE_MODE:-}" in
     expect 'nobody nudged it while it waited for the human' lacks grep -q 'verdict-grill-author.json' $FAKE_ROOT/sent.log
     expect 'so it ran once' test "$(cat $FAKE_ROOT/count-grill-author-0)" = 1
     if [ -z "$FAKE_HOOKLESS" ]; then expect 'though a wait for the human failed' grep -q 'agents wait failed while claude waits for you; trying again' $R/log.jsonl; fi
+    if [ -z "$FAKE_HOOKLESS" ]; then
+      expect "grill's wait for the human was recorded in the run's state" grep -q '"msg":"claude is waiting for you"' $R/log.jsonl
+      expect 'and cleared once the human had answered' jq -e '.waiting == null' $R/state.json
+    fi
     expect "the brief grill wrote replaced the run's, for spec's author" section_has 'spec-author-0 #1' 'Brief' 'Negative numbers are an error.'
     expect 'and the last stage' section_has 'ship-author-0 #1' 'Brief' 'Negative numbers are an error.'
     expect 'the driver said so' grep -q '"msg":"took the brief grill wrote"' $R/log.jsonl

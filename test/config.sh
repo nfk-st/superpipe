@@ -91,4 +91,7 @@ mkdir $T/old-node && printf '#!/bin/sh\n[ "$1" = --version ] && echo v22.10.0 &&
 expect "a Node that can't run TypeScript is refused, naming its version" refused 'superpipe needs Node 22.18 or later, and `node` here is v22.10.0.' env PATH=$T/old-node:$PATH $T/bin/superpipe config --repo $REPO
 expect 'and so is none at all' refused "there's no \`node\` on your PATH" env PATH=$T/no-node $T/bin/superpipe config --repo $REPO
 
+expect 'help prints the commands and exits 0' test "$(pipeline help > $T/help.log; echo $?)" = 0 -a "$(command grep -c '^superpipe' $T/help.log)" -gt 5
+expect 'bare superpipe, outside a terminal, still prints them and exits 1' test "$(pipeline < /dev/null > $T/bare.log 2>&1; echo $?)" = 1 -a "$(cmp -s $T/help.log $T/bare.log && echo same)" = same
+
 finish

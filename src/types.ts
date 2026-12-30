@@ -149,6 +149,8 @@ export interface RunState {
   current: string;
   status: 'running' | 'paused' | 'done';
   pause?: Pause;
+  /** Agents stopped for the human, keyed by terminal. Any entry means the run is waiting on the operator. */
+  waiting?: Record<string, string>;
   /** Failed attempts at the current stage since it was entered. */
   attempts: number;
   /** Reviewer-requested revision rounds at the current stage. Counted separately from failures. */

@@ -47,12 +47,13 @@ git clone https://github.com/nfk-st/superpipe.git
 cd superpipe
 npm ci
 npm link
-superpipe
+superpipe help
 ```
 
 `npm link` puts the `superpipe` command on your PATH. The last line prints the list of commands, which starts like this:
 
 ```
+superpipe                your runs, as an inbox (no arguments, in a terminal)
 superpipe start  --slug <name> --brief <file.md> [--repo <path>] [--branch <name>]
 superpipe resume <run-id> [--approve] [--note "..."] [--goto <stage>]
 ```
@@ -202,6 +203,42 @@ Do the quick start first, because it installs superpipe and gets Claude Code rea
 
 `YOUR_REPO` is the path to your own clone of a repo, such as `~/code/widget`. You can run these commands from any folder.
 
+### Check your inbox
+
+Run `superpipe` with no arguments and it opens your inbox: each of your runs as one thread, with the ones waiting on you at the top.
+
+```
+Needs you
+  csv-export   widget    spec ready for your approval      2h
+In flight
+  seat-map     widget    writing the tests                 40m
+Done
+  greeting     greeter   finished                          3d
+```
+
+**Needs you** holds the runs that are paused, that have an agent waiting in its terminal, or whose `superpipe` command stopped. **In flight** holds the ones working. **Done** holds the runs of the last seven days. The age on each row is since the run last did anything.
+
+Press **Enter** to open a thread and read what it needs from you.
+
+> **Security warning:** approving code that's ready covers more than the first push. Until the pull request is merged or closed, superpipe can push more commits to its branch, force-push it, and reply to comments from your GitHub account, all without asking you again. The inbox asks you to confirm before approving code.
+
+From an open thread:
+
+| Key | What it does |
+|---|---|
+| `a` | Approves what the run asks for: the spec, the code, or its plan to send the work back a stage. |
+| `r` | Replies. Your editor opens; save and quit to send the reply. Replying to code, to a run that wants to send its work back, or to a running run asks one thing first: plan, tests or code — the `spec`, `tests` and `implement` stages. Saving an empty file sends no note. |
+| `f` | Shows the full spec, or the run's whole diff once the code exists. |
+| `o` | Opens the run's workspace in Paradev, when an agent is waiting in its terminal. |
+| `x` | Archives the thread: it leaves the inbox, and nothing is deleted. |
+| `q` | Goes back, or quits. |
+
+The keys run the same `superpipe resume` and `superpipe steer` commands that [Approve a run, or ask for changes](#approve-a-run-or-ask-for-changes) and [Redirect a run while it's working](#redirect-a-run-while-its-working) cover in detail; the inbox is the quick way to drive them.
+
+A thread whose agent is waiting in its terminal has no reply — answer it in the terminal, with `o`, within four hours or the run pauses.
+
+A reply starts the run again in the background, and the inbox closing or staying open changes nothing for it. If the run refuses what you asked, the reason shows in the inbox's last line.
+
 ### Run superpipe on your own repo
 
 The repo needs to be on GitHub and have automated tests. Its main branch can't have commits you haven't pushed.
@@ -285,6 +322,8 @@ Paradev hides an archived workspace, then deletes its folder after a day by defa
 
 ### See what a run is doing
 
+For every run at once, open the inbox instead: run `superpipe` with no arguments. What follows is one run in detail.
+
 List your runs, most recently active last, to find the `RUN_ID`:
 
 ```bash
@@ -324,7 +363,7 @@ superpipe log RUN_ID --verdicts
 
 ### Approve a run, or ask for changes
 
-First look at the work. This shows everything the run has added so far:
+The inbox's `a` and `r` keys drive this; what follows is the command behind them. First look at the work. This shows everything the run has added so far:
 
 ```bash
 git -C YOUR_REPO diff origin/main...BRANCH

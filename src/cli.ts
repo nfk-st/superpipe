@@ -10,9 +10,11 @@ import { CMD, frozenConfig, readJson, resolveConfig, runDir } from './config.ts'
 import { buildProfile, checkProfile, exportProfile, importProfile } from './profile.ts';
 import { checkPrompts, checkRunExists, checkTarget, claimRun, drive, driverCommit, gh, labelOf, lineup, liveDriver, load, resume as resumeRun, save, setUp } from './driver.ts';
 import { supervise } from './supervise.ts';
+import { inbox } from './inbox.ts';
 import type { AgentSpec, Config, RunState, Verdict } from './types.ts';
 
 const USAGE = `
+${CMD}                your runs, as an inbox (no arguments, in a terminal)
 ${CMD} start  --slug <name> --brief <file.md> [--repo <path>] [--branch <name>]
 ${CMD} resume <run-id> [--approve] [--note "..."] [--goto <stage>]
 ${CMD} steer  <run-id> --to <stage> [--approve] [--note "..."]
@@ -460,6 +462,9 @@ async function main() {
     },
   });
   const [cmd, id] = positionals;
+  // Bare, in a terminal: the inbox. Bare with flags is a mistake, not the inbox: refuse as before, rather than drop them silently. Bare, otherwise: the usage, as before — pipes and scripts never wanted a TUI.
+  if (!cmd && process.stdin.isTTY && process.stdout.isTTY && !Object.values(values).some((v) => v !== undefined)) return inbox();
+  if (cmd === 'help') return console.log(USAGE);
   // Ignored, either would leave `resume --approve` to approve a run the human meant to send elsewhere.
   if (cmd === 'resume' && values.to !== undefined) throw new Error('resume takes --goto <stage>, not --to.');
   if (cmd === 'steer' && values.goto !== undefined) throw new Error('steer takes --to <stage>, not --goto.');
